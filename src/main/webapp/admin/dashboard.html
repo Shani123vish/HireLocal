@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Admin Dashboard — HireLocal</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="bg-gray-100">
 
@@ -11,21 +12,28 @@
         <h1 class="text-xl font-bold">🔧 HireLocal — Admin Panel</h1>
         <div class="space-x-4">
             <a href="verify-workers.html" class="bg-yellow-400 text-black px-4 py-2 rounded font-semibold">Verify Workers</a>
+            <a href="withdrawals.html" class="bg-green-400 text-black px-4 py-2 rounded font-semibold">Withdrawals</a>
             <a href="../LogoutServlet" class="text-white underline">Logout</a>
         </div>
     </nav>
+    <div class="max-w-6xl mx-auto px-6 pt-4 flex flex-wrap gap-2">
+        <a href="disputes.html" class="bg-white shadow px-4 py-2 rounded font-semibold text-gray-700 hover:bg-gray-50">⚖️ Disputes</a>
+        <a href="chat-flags.html" class="bg-white shadow px-4 py-2 rounded font-semibold text-gray-700 hover:bg-gray-50">🚩 Chat flags</a>
+        <a href="announcements.html" class="bg-white shadow px-4 py-2 rounded font-semibold text-gray-700 hover:bg-gray-50">📢 Announcements</a>
+        <a href="catalog.html" class="bg-white shadow px-4 py-2 rounded font-semibold text-gray-700 hover:bg-gray-50">🏙️ Cities &amp; categories</a>
+    </div>
 
-    <div class="max-w-5xl mx-auto p-6">
+    <div class="max-w-6xl mx-auto p-6">
         <h2 class="text-2xl font-bold text-gray-700 mb-6">Admin Dashboard 📊</h2>
 
         <div class="grid grid-cols-4 gap-4 mb-8">
             <div class="bg-white p-5 rounded-lg shadow text-center">
                 <p class="text-3xl font-bold text-blue-700" id="totalUsers">0</p>
-                <p class="text-gray-500 mt-1">Total Users</p>
+                <p class="text-gray-500 mt-1">Total Customers</p>
             </div>
             <div class="bg-white p-5 rounded-lg shadow text-center">
                 <p class="text-3xl font-bold text-green-700" id="totalWorkers">0</p>
-                <p class="text-gray-500 mt-1">Workers</p>
+                <p class="text-gray-500 mt-1">Total Workers</p>
             </div>
             <div class="bg-white p-5 rounded-lg shadow text-center">
                 <p class="text-3xl font-bold text-yellow-600" id="pendingVerify">0</p>
@@ -34,6 +42,28 @@
             <div class="bg-white p-5 rounded-lg shadow text-center">
                 <p class="text-3xl font-bold text-purple-700" id="totalRevenue">₹0</p>
                 <p class="text-gray-500 mt-1">Total Commission</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-6 mb-6">
+            <div class="bg-white p-5 rounded-lg shadow">
+                <h3 class="font-semibold text-gray-700 mb-4">📈 Monthly Revenue (Commission)</h3>
+                <canvas id="revenueChart" height="200"></canvas>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow">
+                <h3 class="font-semibold text-gray-700 mb-4">📊 Jobs by Status</h3>
+                <canvas id="jobStatusChart" height="200"></canvas>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-6 mb-6">
+            <div class="bg-white p-5 rounded-lg shadow">
+                <h3 class="font-semibold text-gray-700 mb-4">⭐ Top Workers by Rating</h3>
+                <canvas id="topWorkersChart" height="200"></canvas>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow">
+                <h3 class="font-semibold text-gray-700 mb-4">🔧 Jobs by Category</h3>
+                <canvas id="categoryChart" height="200"></canvas>
             </div>
         </div>
 
@@ -46,24 +76,22 @@
     </div>
 
     <script>
+        let revenueChart, jobStatusChart, topWorkersChart, categoryChart;
+
         async function loadAdminDashboard() {
-            try {
-                const res = await fetch("../AdminDashboardServlet");
-                const data = await res.json();
+            const res = await fetch("../AdminDashboardServlet");
+            const data = await res.json();
 
-                document.getElementById("totalUsers").textContent = data.totalUsers;
-                document.getElementById("totalWorkers").textContent = data.totalWorkers;
-                document.getElementById("pendingVerify").textContent = data.pendingVerify;
-                document.getElementById("totalRevenue").textContent = "₹" + data.totalCommission;
+            document.getElementById("totalUsers").textContent = data.totalUsers;
+            document.getElementById("totalWorkers").textContent = data.totalWorkers;
+            document.getElementById("pendingVerify").textContent = data.pendingVerify;
+            document.getElementById("totalRevenue").textContent = "₹" + data.totalCommission;
 
-                const container = document.getElementById("recentJobs");
-                container.innerHTML = "";
-
-                if (!data.recentJobs || data.recentJobs.length === 0) {
-                    container.innerHTML = "<p class='text-gray-400'>No jobs yet.</p>";
-                    return;
-                }
-
+            const container = document.getElementById("recentJobs");
+            container.innerHTML = "";
+            if (!data.recentJobs || data.recentJobs.length === 0) {
+                container.innerHTML = "<p class='text-gray-400'>No jobs yet.</p>";
+            } else {
                 data.recentJobs.forEach(job => {
                     container.innerHTML += `
                         <div class="flex justify-between text-sm p-2 border-b">
@@ -73,9 +101,97 @@
                             </span>
                         </div>`;
                 });
-            } catch (e) {
-                document.getElementById("recentJobs").innerHTML = "<p class='text-red-400'>Error: " + e.message + "</p>";
             }
+
+            drawRevenueChart(data.monthlyRevenue);
+            drawJobStatusChart(data.jobsByStatus);
+            drawTopWorkersChart(data.topWorkers);
+            drawCategoryChart(data.jobsByCategory);
+        }
+
+        function drawRevenueChart(monthlyRevenue) {
+            if (revenueChart) revenueChart.destroy();
+            const ctx = document.getElementById("revenueChart").getContext("2d");
+            revenueChart = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: monthlyRevenue.map(m => m.month),
+                    datasets: [{
+                        label: "Commission (₹)",
+                        data: monthlyRevenue.map(m => m.amount),
+                        backgroundColor: "rgba(124, 58, 237, 0.7)",
+                        borderColor: "rgba(124, 58, 237, 1)",
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
+        }
+
+        function drawJobStatusChart(jobsByStatus) {
+            if (jobStatusChart) jobStatusChart.destroy();
+            const ctx = document.getElementById("jobStatusChart").getContext("2d");
+            jobStatusChart = new Chart(ctx, {
+                type: "doughnut",
+                data: {
+                    labels: jobsByStatus.map(j => j.status),
+                    datasets: [{
+                        data: jobsByStatus.map(j => j.count),
+                        backgroundColor: ["#22c55e", "#3b82f6", "#f59e0b", "#ef4444", "#6b7280"]
+                    }]
+                },
+                options: { responsive: true }
+            });
+        }
+
+        function drawTopWorkersChart(topWorkers) {
+            if (topWorkersChart) topWorkersChart.destroy();
+            const ctx = document.getElementById("topWorkersChart").getContext("2d");
+            topWorkersChart = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: topWorkers.map(w => w.name),
+                    datasets: [{
+                        label: "Rating",
+                        data: topWorkers.map(w => w.rating),
+                        backgroundColor: "rgba(234, 179, 8, 0.7)",
+                        borderColor: "rgba(234, 179, 8, 1)",
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, max: 5 } }
+                }
+            });
+        }
+
+        function drawCategoryChart(jobsByCategory) {
+            if (categoryChart) categoryChart.destroy();
+            const ctx = document.getElementById("categoryChart").getContext("2d");
+            categoryChart = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels: jobsByCategory.map(c => c.category),
+                    datasets: [{
+                        label: "Jobs",
+                        data: jobsByCategory.map(c => c.count),
+                        backgroundColor: "rgba(59, 130, 246, 0.7)",
+                        borderColor: "rgba(59, 130, 246, 1)",
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
         }
 
         loadAdminDashboard();

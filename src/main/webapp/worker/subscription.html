@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Featured Listing — HireLocal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+
+    <nav class="bg-green-700 text-white p-4">
+        <a href="dashboard.html" class="text-white">← Dashboard</a>
+        <span class="ml-4 font-bold">Featured Listing</span>
+    </nav>
+
+    <div class="max-w-xl mx-auto p-6">
+        <div class="bg-white rounded-xl shadow p-6">
+            <h2 class="text-2xl font-bold text-gray-700 mb-2">⭐ Get featured</h2>
+            <p class="text-gray-500 mb-4">Featured workers appear at the top of customer search results with a “Featured” badge, so more customers see you first.</p>
+
+            <div class="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
+                <p class="text-3xl font-bold text-green-700">₹<span id="price">199</span> <span class="text-base font-normal text-gray-500">for <span id="days">30</span> days</span></p>
+                <p class="text-sm text-gray-500 mt-1">Paid from your wallet. Renewing early adds 30 days on top of your current plan.</p>
+            </div>
+
+            <div id="statusBox" class="mb-4 text-sm text-gray-500">Loading...</div>
+
+            <button id="buyBtn" onclick="subscribe()"
+                    class="w-full bg-green-700 text-white py-3 rounded-lg font-bold hover:bg-green-800 disabled:opacity-50">
+                Subscribe
+            </button>
+            <p id="msg" class="hidden mt-3 text-sm"></p>
+        </div>
+    </div>
+
+    <script>
+        function post(body) {
+            return fetch("../SubscriptionServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body
+            }).then(r => r.json());
+        }
+
+        async function load() {
+            const box = document.getElementById("statusBox");
+            try {
+                const d = await post("action=status");
+                if (!d.success) { box.textContent = d.message; return; }
+                document.getElementById("price").textContent = d.price;
+                document.getElementById("days").textContent = d.days;
+                if (d.active) {
+                    box.innerHTML = "<span class='text-green-700 font-semibold'>✅ You are featured</span> until " + d.expiresAt;
+                    document.getElementById("buyBtn").textContent = "Renew for " + d.days + " more days";
+                } else {
+                    box.textContent = "You are not featured right now.";
+                    document.getElementById("buyBtn").textContent = "Subscribe";
+                }
+            } catch (e) {
+                box.textContent = "Could not load your plan.";
+            }
+        }
+
+        async function subscribe() {
+            const btn = document.getElementById("buyBtn");
+            const msg = document.getElementById("msg");
+            btn.disabled = true;
+            try {
+                const d = await post("action=subscribe");
+                msg.classList.remove("hidden");
+                msg.className = "mt-3 text-sm " + (d.success ? "text-green-700" : "text-red-600");
+                msg.textContent = d.message;
+                if (d.success) load();
+            } catch (e) {
+                msg.classList.remove("hidden");
+                msg.className = "mt-3 text-sm text-red-600";
+                msg.textContent = "Network error. Please try again.";
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        load();
+    </script>
+</body>
+</html>

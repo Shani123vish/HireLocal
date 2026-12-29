@@ -25,6 +25,9 @@
         <button onclick="doLogin()" class="w-full bg-blue-700 text-white py-2 rounded font-bold hover:bg-blue-800">
             Login
         </button>
+        <p class="text-center mt-2 text-sm">
+    <a href="forgot-password.html" class="text-blue-600">Forgot Password?</a>
+</p>
 
         <p class="text-center mt-4 text-sm">Don't have account? <a href="register.html" class="text-blue-600">Register here</a></p>
     </div>
@@ -52,5 +55,6 @@
         }
     }
     </script>
+    <script>try{sessionStorage.removeItem("hl_uid");}catch(e){}</script>
 </body>
 </html>

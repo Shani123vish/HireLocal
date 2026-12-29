@@ -9,15 +9,46 @@
 
     <nav class="bg-green-700 text-white p-4 flex justify-between items-center">
         <h1 class="text-xl font-bold">🔧 HireLocal — Worker Panel</h1>
-        <div class="space-x-4">
+        <div class="flex items-center space-x-4">
+            <div class="relative cursor-pointer" onclick="toggleNotifications()">
+                <span class="text-2xl">🔔</span>
+                <span id="notifBadge" class="hidden absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center font-bold">0</span>
+            </div>
             <a href="my-jobs.html" class="bg-white text-green-700 px-4 py-2 rounded font-semibold">My Jobs</a>
             <a href="earnings.html" class="bg-yellow-400 text-black px-4 py-2 rounded font-semibold">Earnings</a>
+            <a href="subscription.html" class="bg-white text-green-700 px-4 py-2 rounded font-semibold">⭐ Featured</a>
             <a href="../LogoutServlet" class="text-white underline">Logout</a>
         </div>
     </nav>
+    <div id="announceBox" class="hidden max-w-4xl mx-auto px-6 pt-4 space-y-2"></div>
+
+
+    <div id="notifPanel" class="hidden absolute right-4 top-16 bg-white shadow-xl rounded-xl w-80 z-50 border">
+        <div class="flex justify-between items-center p-4 border-b">
+            <h3 class="font-bold text-gray-700">Notifications</h3>
+            <button onclick="markAllRead()" class="text-xs text-blue-600 underline">Mark all read</button>
+        </div>
+        <div id="notifList" class="max-h-64 overflow-y-auto p-2 space-y-2">
+            <p class="text-gray-400 text-sm text-center p-4">Loading...</p>
+        </div>
+    </div>
 
     <div class="max-w-4xl mx-auto p-6">
-        <h2 class="text-2xl font-bold text-gray-700 mb-6">Worker Dashboard 👷</h2>
+
+        <div class="bg-white rounded-xl shadow p-6 mb-6 flex items-center gap-6">
+            <div class="relative">
+                <img id="profileImg" src="https://ui-avatars.com/api/?name=Worker&background=16a34a&color=fff&size=80"
+                    class="w-20 h-20 rounded-full object-cover border-4 border-green-500">
+                <label for="photoInput" class="absolute bottom-0 right-0 bg-green-600 text-white rounded-full w-6 h-6 flex items-center justify-center cursor-pointer text-xs hover:bg-green-700">✏️</label>
+                <input type="file" id="photoInput" accept="image/*" class="hidden" onchange="uploadPhoto()">
+            </div>
+            <div>
+                <h2 class="text-2xl font-bold text-gray-800" id="workerName">Loading...</h2>
+                <p class="text-green-600 font-semibold" id="workerSkill">...</p>
+                <p class="text-gray-500 text-sm" id="workerCity">...</p>
+                <p class="text-gray-400 text-xs" id="workerVerified">...</p>
+            </div>
+        </div>
 
         <div class="grid grid-cols-3 gap-4 mb-8">
             <div class="bg-white p-5 rounded-lg shadow text-center">
@@ -41,6 +72,109 @@
     </div>
 
     <script>
+        let userId = null;
+        let socket = null;
+
+        async function getSession() {
+            const res = await fetch("../SessionServlet");
+            const data = await res.json();
+            userId = data.userId;
+            connectWebSocket();
+        }
+
+        function connectWebSocket() {
+            if (!userId) return;
+            const wsUrl = "ws://" + window.location.host + "/HireLocal/notification/" + userId;
+            socket = new WebSocket(wsUrl);
+            socket.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                showToast(data.message);
+                loadNotifications();
+                loadWorkerDashboard();
+            };
+            socket.onclose = function() { setTimeout(connectWebSocket, 3000); };
+        }
+
+        function showToast(message) {
+            const toast = document.createElement("div");
+            toast.className = "fixed bottom-6 right-6 bg-green-700 text-white px-5 py-3 rounded-lg shadow-lg z-50 text-sm font-semibold";
+            toast.textContent = "🔔 " + message;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 4000);
+        }
+
+        async function loadProfile() {
+            const res = await fetch("../ProfileServlet");
+            const data = await res.json();
+
+            document.getElementById("workerName").textContent = data.name || "Worker";
+            document.getElementById("workerSkill").textContent = data.skillName ? "🔧 " + data.skillName : "";
+            document.getElementById("workerCity").textContent = data.cityName ? "📍 " + data.cityName + " | ₹" + data.basePrice + "/visit" : "";
+            document.getElementById("workerVerified").textContent = data.isVerified ? "✅ Verified Worker" : "⏳ Pending Verification";
+
+            if (data.profilePhoto) {
+                document.getElementById("profileImg").src = data.profilePhoto;
+            } else if (data.name) {
+                document.getElementById("profileImg").src = "https://ui-avatars.com/api/?name=" + encodeURIComponent(data.name) + "&background=16a34a&color=fff&size=80";
+            }
+        }
+
+        async function uploadPhoto() {
+            const file = document.getElementById("photoInput").files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append("photo", file);
+
+            const res = await fetch("../ProfileServlet", { method: "POST", body: formData });
+            const data = await res.json();
+
+            if (data.success) {
+                document.getElementById("profileImg").src = data.photoPath + "?t=" + Date.now();
+            } else {
+                alert("Photo upload failed: " + data.message);
+            }
+        }
+
+        async function loadNotifications() {
+            const res = await fetch("../NotificationServlet");
+            const data = await res.json();
+
+            const badge = document.getElementById("notifBadge");
+            if (data.unreadCount > 0) {
+                badge.textContent = data.unreadCount;
+                badge.classList.remove("hidden");
+            } else {
+                badge.classList.add("hidden");
+            }
+
+            const container = document.getElementById("notifList");
+            container.innerHTML = "";
+
+            if (!data.notifications || data.notifications.length === 0) {
+                container.innerHTML = "<p class='text-gray-400 text-sm text-center p-4'>No notifications</p>";
+                return;
+            }
+
+            data.notifications.forEach(n => {
+                container.innerHTML += `
+                    <div class="p-3 rounded-lg text-sm ${n.isRead ? 'bg-gray-50 text-gray-500' : 'bg-green-50 text-gray-700 font-semibold'}">
+                        <p>${n.message}</p>
+                        <p class="text-xs text-gray-400 mt-1">${n.createdAt}</p>
+                    </div>`;
+            });
+        }
+
+        function toggleNotifications() {
+            document.getElementById("notifPanel").classList.toggle("hidden");
+            loadNotifications();
+        }
+
+        async function markAllRead() {
+            await fetch("../NotificationServlet", { method: "POST" });
+            loadNotifications();
+        }
+
         async function loadWorkerDashboard() {
             try {
                 const res = await fetch("../WorkerDashboardServlet");
@@ -81,20 +215,40 @@
                         </div>`;
                 });
             } catch (e) {
-                document.getElementById("jobRequests").innerHTML = "<p class='text-red-400'>Error loading jobs: " + e.message + "</p>";
+                document.getElementById("jobRequests").innerHTML = "<p class='text-red-400'>Error: " + e.message + "</p>";
             }
         }
 
         async function respondJob(assignmentId, status) {
-            await fetch("../BookingServlet", {
+            const res = await fetch("../BookingServlet", {
                 method: "POST",
                 headers: { "Content-Type": "application/x-www-form-urlencoded" },
                 body: "action=updateStatus&jobId=" + assignmentId + "&status=" + status
             });
-            loadWorkerDashboard();
+            const data = await res.json();
+            if (data && data.success) { loadWorkerDashboard(); loadNotifications(); }
         }
 
+        getSession();
+        loadProfile();
         loadWorkerDashboard();
+        loadNotifications();
+    </script>
+    <script>
+        // latest announcements from admin
+        (async function () {
+            function annEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+            try {
+                const d = await (await fetch("../AnnouncementServlet?action=list")).json();
+                if (!d.success || d.announcements.length === 0) return;
+                const box = document.getElementById("announceBox");
+                box.innerHTML = d.announcements.slice(0, 3).map(a =>
+                    '<div class="bg-yellow-50 border border-yellow-300 rounded-lg p-3">' +
+                    '<p class="font-semibold text-yellow-800">\uD83D\uDCE2 ' + annEsc(a.title) + '</p>' +
+                    '<p class="text-sm text-yellow-700">' + annEsc(a.body) + '</p></div>').join("");
+                box.classList.remove("hidden");
+            } catch (e) { /* announcements are optional */ }
+        })();
     </script>
 </body>
 </html>

@@ -33,10 +33,24 @@
                 <textarea id="description" class="w-full border rounded px-3 py-2" rows="3"></textarea>
             </div>
 
-            <div class="mb-4">
+            <div class="mb-2">
                 <label class="block text-gray-600 mb-1">Your Address</label>
-                <input type="text" id="address" class="w-full border rounded px-3 py-2">
+                <div class="flex gap-2">
+                    <input type="text" id="address" class="w-full border rounded px-3 py-2" placeholder="Type or select on map">
+                    <button onclick="detectMyLocation()" class="bg-blue-100 text-blue-700 px-3 py-2 rounded font-semibold whitespace-nowrap hover:bg-blue-200">
+                        📍 My Location
+                    </button>
+                </div>
             </div>
+
+            <div class="mb-4">
+                <p class="text-sm text-gray-500 mb-2">Or click on map to select address:</p>
+                <div id="bookingMap" class="w-full h-52 rounded-lg border"></div>
+                <p id="selectedAddress" class="text-xs text-green-600 mt-1 hidden">✅ Location selected on map</p>
+            </div>
+
+            <input type="hidden" id="addressLat">
+            <input type="hidden" id="addressLng">
 
             <div class="mb-4">
                 <label class="block text-gray-600 mb-1">City</label>
@@ -75,98 +89,171 @@
     </div>
 
     <script>
-    let selectedWorkerId = null;
-    let isBooking = false;
+        let selectedWorkerId = null;
+        let isBooking = false;
+        let bookingMap = null;
+        let bookingMarker = null;
+        let geocoder = null;
 
-    async function getAIRecommendation() {
-        const categoryId = document.getElementById("categoryId").value;
-        const cityId = document.getElementById("cityId").value;
+        function initMap() {
+            geocoder = new google.maps.Geocoder();
 
-        const res = await fetch("../AIRecommendServlet", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: "categoryId=" + categoryId + "&cityId=" + cityId
-        });
+            bookingMap = new google.maps.Map(document.getElementById("bookingMap"), {
+                center: { lat: 23.2599, lng: 77.4126 },
+                zoom: 13
+            });
 
-        const data = await res.json();
+            bookingMap.addListener("click", function(event) {
+                placeMarker(event.latLng);
+                reverseGeocode(event.latLng);
+            });
+        }
 
-        if (data && data.workers) {
-            const container = document.getElementById("workerList");
-            container.innerHTML = "";
+        function placeMarker(latLng) {
+            if (bookingMarker) bookingMarker.setMap(null);
+            bookingMarker = new google.maps.Marker({
+                position: latLng,
+                map: bookingMap
+            });
+            document.getElementById("addressLat").value = latLng.lat();
+            document.getElementById("addressLng").value = latLng.lng();
+            document.getElementById("selectedAddress").classList.remove("hidden");
+        }
 
-            if (data.workers.length === 0) {
-                container.innerHTML = "<p class='text-gray-400'>No workers found.</p>";
+        function reverseGeocode(latLng) {
+            geocoder.geocode({ location: latLng }, function(results, status) {
+                if (status === "OK" && results[0]) {
+                    document.getElementById("address").value = results[0].formatted_address;
+                }
+            });
+        }
+
+        function detectMyLocation() {
+            if (!navigator.geolocation) {
+                alert("Geolocation not supported");
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(function(pos) {
+                const latLng = new google.maps.LatLng(pos.coords.latitude, pos.coords.longitude);
+                bookingMap.setCenter(latLng);
+                bookingMap.setZoom(16);
+                placeMarker(latLng);
+                reverseGeocode(latLng);
+            });
+        }
+
+        async function getAIRecommendation() {
+            const categoryId = document.getElementById("categoryId").value;
+            const cityId = document.getElementById("cityId").value;
+
+            const res = await fetch("../AIRecommendServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "categoryId=" + categoryId + "&cityId=" + cityId
+            });
+
+            const data = await res.json();
+
+            // saved workers (same service + city) are listed first
+            try {
+                const fr = await (await fetch("../FavoriteServlet?action=list&categoryId=" + categoryId + "&cityId=" + cityId)).json();
+                const aiList = data.workers || [];
+                const favs = (fr.favorites || []).filter(f => !aiList.some(w => w.id === f.id));
+                data.workers = favs.concat(aiList);
+            } catch (e) { /* favorites are optional */ }
+
+            if (data && data.workers) {
+                const container = document.getElementById("workerList");
+                container.innerHTML = "";
+
+                if (data.workers.length === 0) {
+                    container.innerHTML = "<p class='text-gray-400'>No workers found.</p>";
+                    return;
+                }
+
+                data.workers.forEach(w => {
+                    container.innerHTML += `
+                        <div class="bg-white p-4 rounded-lg shadow flex justify-between items-center cursor-pointer border-2 border-transparent hover:border-blue-500"
+                             onclick="selectWorker(${w.id}, '${w.name}')">
+                            <div>
+                                <p class="font-semibold">${w.name} ${w.isFeatured ? '<span class="ml-1 text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded-full">Featured</span>' : ""} ${w.isFavorite ? '<span title="Saved worker">❤️</span>' : ""}</p>
+                                <p class="text-gray-500 text-sm">⭐ ${w.rating} | ${w.total_jobs} jobs done</p>
+                            </div>
+                            <p class="text-blue-700 font-bold">₹${w.base_price}</p>
+                        </div>`;
+                });
+                document.getElementById("workersSection").classList.remove("hidden");
+            }
+        }
+
+        function selectWorker(id, name) {
+            selectedWorkerId = id;
+            document.getElementById("selectedWorkerName").textContent = name;
+            document.getElementById("selectedWorkerBox").classList.remove("hidden");
+            document.getElementById("confirmBtn").classList.remove("hidden");
+        }
+
+        async function confirmBooking() {
+            if (isBooking) return;
+
+            const address = document.getElementById("address").value;
+            const lat = document.getElementById("addressLat").value;
+            const lng = document.getElementById("addressLng").value;
+
+            if (!address) {
+                alert("Please enter or select your address on map");
                 return;
             }
 
-            data.workers.forEach(w => {
-                container.innerHTML += `
-                    <div class="bg-white p-4 rounded-lg shadow flex justify-between items-center cursor-pointer border-2 border-transparent hover:border-blue-500"
-                         onclick="selectWorker(${w.id}, '${w.name}')">
-                        <div>
-                            <p class="font-semibold">${w.name}</p>
-                            <p class="text-gray-500 text-sm">⭐ ${w.rating} | ${w.total_jobs} jobs done</p>
-                        </div>
-                        <p class="text-blue-700 font-bold">₹${w.base_price}</p>
-                    </div>`;
+            isBooking = true;
+            document.getElementById("confirmBtn").disabled = true;
+            document.getElementById("confirmBtn").textContent = "Processing...";
+
+            const res1 = await fetch("../PostJobServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "categoryId=" + document.getElementById("categoryId").value +
+                      "&description=" + encodeURIComponent(document.getElementById("description").value) +
+                      "&address=" + encodeURIComponent(address) +
+                      "&addressLat=" + lat +
+                      "&addressLng=" + lng +
+                      "&cityId=" + document.getElementById("cityId").value +
+                      "&scheduledTime=" + encodeURIComponent(document.getElementById("scheduledTime").value)
             });
-            document.getElementById("workersSection").classList.remove("hidden");
+
+            const jobData = await res1.json();
+            if (!jobData || !jobData.success) {
+                alert("Job posting failed");
+                isBooking = false;
+                document.getElementById("confirmBtn").disabled = false;
+                document.getElementById("confirmBtn").textContent = "Confirm Booking";
+                return;
+            }
+
+            const res2 = await fetch("../BookingServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "action=assign&jobId=" + jobData.jobId + "&workerId=" + selectedWorkerId
+            });
+
+            const assignData = await res2.json();
+
+            if (assignData && assignData.success) {
+                document.getElementById("successMsg").innerHTML =
+                    "✅ Booking confirmed! Job ID: " + jobData.jobId +
+                    "<br>💡 You will pay after the job is completed.";
+                document.getElementById("successMsg").classList.remove("hidden");
+                document.getElementById("confirmBtn").classList.add("hidden");
+            } else {
+                alert(assignData.message || "Booking failed");
+                isBooking = false;
+                document.getElementById("confirmBtn").disabled = false;
+                document.getElementById("confirmBtn").textContent = "Confirm Booking";
+            }
         }
-    }
-
-    function selectWorker(id, name) {
-        selectedWorkerId = id;
-        document.getElementById("selectedWorkerName").textContent = name;
-        document.getElementById("selectedWorkerBox").classList.remove("hidden");
-        document.getElementById("confirmBtn").classList.remove("hidden");
-    }
-
-    async function confirmBooking() {
-        if (isBooking) return;
-        isBooking = true;
-        document.getElementById("confirmBtn").disabled = true;
-        document.getElementById("confirmBtn").textContent = "Processing...";
-
-        const res1 = await fetch("../PostJobServlet", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: "categoryId=" + document.getElementById("categoryId").value +
-                  "&description=" + encodeURIComponent(document.getElementById("description").value) +
-                  "&address=" + encodeURIComponent(document.getElementById("address").value) +
-                  "&cityId=" + document.getElementById("cityId").value +
-                  "&scheduledTime=" + encodeURIComponent(document.getElementById("scheduledTime").value)
-        });
-
-        const jobData = await res1.json();
-        if (!jobData || !jobData.success) {
-            alert("Job posting failed");
-            isBooking = false;
-            document.getElementById("confirmBtn").disabled = false;
-            document.getElementById("confirmBtn").textContent = "Confirm Booking";
-            return;
-        }
-
-        const res2 = await fetch("../BookingServlet", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: "action=assign&jobId=" + jobData.jobId + "&workerId=" + selectedWorkerId
-        });
-
-        const assignData = await res2.json();
-
-        if (assignData && assignData.success) {
-            document.getElementById("successMsg").innerHTML =
-                "✅ Booking confirmed! Job ID: " + jobData.jobId +
-                "<br>💡 You will pay after the job is completed.";
-            document.getElementById("successMsg").classList.remove("hidden");
-            document.getElementById("confirmBtn").classList.add("hidden");
-        } else {
-            alert(assignData.message || "Booking failed");
-            isBooking = false;
-            document.getElementById("confirmBtn").disabled = false;
-            document.getElementById("confirmBtn").textContent = "Confirm Booking";
-        }
-    }
     </script>
+
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCZ9j6UxHJo2HpFluEHIMAAzcvwX7HsWdw&callback=initMap" async defer></script>
+    <script src="../assets/js/catalog.js"></script>
 </body>
 </html>

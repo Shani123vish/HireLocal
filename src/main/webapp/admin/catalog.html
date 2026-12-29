@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cities &amp; Categories — HireLocal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+
+    <nav class="bg-gray-900 text-white p-4">
+        <a href="dashboard.html" class="text-white">← Admin Dashboard</a>
+        <span class="ml-4 font-bold">Cities &amp; Categories</span>
+    </nav>
+
+    <div class="max-w-5xl mx-auto p-6">
+        <div id="msg" class="hidden mb-4 text-sm"></div>
+
+        <div class="grid md:grid-cols-2 gap-6">
+            <div class="bg-white rounded-xl shadow p-5">
+                <h2 class="text-lg font-bold text-gray-700 mb-3">🏙️ Cities</h2>
+                <div class="flex gap-2 mb-3">
+                    <input id="newcity" maxlength="50" placeholder="New city name" class="flex-1 border rounded px-3 py-2">
+                    <button onclick="add('city')" class="bg-blue-700 text-white px-4 py-2 rounded font-semibold hover:bg-blue-800">Add</button>
+                </div>
+                <div id="cities" class="space-y-2"></div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow p-5">
+                <h2 class="text-lg font-bold text-gray-700 mb-3">🛠️ Service categories</h2>
+                <div class="flex gap-2 mb-3">
+                    <input id="newcategory" maxlength="50" placeholder="New category name" class="flex-1 border rounded px-3 py-2">
+                    <button onclick="add('category')" class="bg-blue-700 text-white px-4 py-2 rounded font-semibold hover:bg-blue-800">Add</button>
+                </div>
+                <div id="categories" class="space-y-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let data = { cities: [], categories: [] };
+
+        function esc(s) {
+            return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        }
+        function post(body) {
+            return fetch("../CatalogServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body
+            }).then(r => r.json());
+        }
+        function show(text, ok) {
+            const m = document.getElementById("msg");
+            m.className = "mb-4 text-sm " + (ok ? "text-green-700" : "text-red-600");
+            m.textContent = text;
+        }
+
+        function render(type, items) {
+            const box = document.getElementById(type === "city" ? "cities" : "categories");
+            if (items.length === 0) { box.innerHTML = "<p class='text-gray-400 text-sm'>Nothing yet.</p>"; return; }
+            box.innerHTML = items.map(i => `
+                <div class="flex justify-between items-center border rounded px-3 py-2">
+                    <span>${esc(i.name)}</span>
+                    <span class="space-x-3 text-sm">
+                        <button onclick="rename('${type}', ${i.id})" class="text-blue-600 underline">Rename</button>
+                        <button onclick="remove('${type}', ${i.id})" class="text-red-500 underline">Delete</button>
+                    </span>
+                </div>`).join("");
+        }
+
+        async function load() {
+            try {
+                data = await (await fetch("../CatalogServlet?action=public")).json();
+                render("city", data.cities || []);
+                render("category", data.categories || []);
+            } catch (e) {
+                show("Could not load the lists.", false);
+            }
+        }
+
+        function find(type, id) {
+            return (type === "city" ? data.cities : data.categories).find(x => x.id === id);
+        }
+
+        async function add(type) {
+            const input = document.getElementById("new" + type);
+            const d = await post("action=add&type=" + type + "&name=" + encodeURIComponent(input.value));
+            show(d.message, d.success);
+            if (d.success) { input.value = ""; load(); }
+        }
+
+        async function rename(type, id) {
+            const name = prompt("New name:", find(type, id).name);
+            if (name === null) return;
+            const d = await post("action=rename&type=" + type + "&id=" + id + "&name=" + encodeURIComponent(name));
+            show(d.message, d.success);
+            if (d.success) load();
+        }
+
+        async function remove(type, id) {
+            if (!confirm("Delete “" + find(type, id).name + "”?")) return;
+            const d = await post("action=delete&type=" + type + "&id=" + id);
+            show(d.message, d.success);
+            if (d.success) load();
+        }
+
+        load();
+    </script>
+</body>
+</html>

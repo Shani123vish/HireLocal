@@ -6,9 +6,17 @@ import java.sql.SQLException;
 
 public class GigNestDB {
 
-    private static final String URL = "jdbc:mysql://localhost:3306/gignest_db";
-    private static final String USER = "root";
-    private static final String PASSWORD = "Shani.com1";
+    private static final String URL = "jdbc:mysql://"
+            + env("MYSQLHOST", "localhost") + ":"
+            + env("MYSQLPORT", "3306") + "/"
+            + env("MYSQLDATABASE", "gignest_db");
+    private static final String USER = env("MYSQLUSER", "root");
+    private static final String PASSWORD = env("MYSQLPASSWORD", "");
+
+    private static String env(String key, String fallback) {
+        String value = System.getenv(key);
+        return (value == null || value.isEmpty()) ? fallback : value;
+    }
 
     public static Connection getConnection() throws SQLException {
         try {

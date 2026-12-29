@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chat — HireLocal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col">
+
+    <nav class="bg-indigo-700 text-white p-4 flex items-center gap-4">
+        <a id="backLink" href="#" class="text-white">← Back</a>
+        <div>
+            <p class="font-bold" id="partnerName">Chat</p>
+            <p class="text-xs text-indigo-200" id="jobLabel"></p>
+        </div>
+    </nav>
+
+    <div id="messages" class="flex-1 overflow-y-auto p-4 space-y-2 max-w-2xl w-full mx-auto">
+        <p class="text-gray-400 text-center text-sm" id="emptyHint">Loading...</p>
+    </div>
+
+    <div class="max-w-2xl w-full mx-auto px-4">
+        <p class="text-xs text-gray-500 text-center mb-2">
+            🔒 Keep the chat and payment inside HireLocal. Phone numbers, emails and off-app payments are blocked.
+        </p>
+        <div id="warn" class="hidden bg-red-50 border border-red-300 text-red-700 text-sm rounded p-3 mb-2"></div>
+    </div>
+
+    <div class="bg-white border-t p-3">
+        <div class="max-w-2xl mx-auto flex gap-2">
+            <input id="msgInput" type="text" maxlength="500" placeholder="Type a message"
+                   class="flex-1 border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <button id="sendBtn" onclick="sendMessage()"
+                    class="bg-indigo-600 text-white px-5 py-2 rounded font-semibold hover:bg-indigo-700 disabled:opacity-50">Send</button>
+        </div>
+    </div>
+
+    <script>
+        const jobId = new URLSearchParams(location.search).get("jobId");
+        let lastId = 0;
+        let timer = null;
+
+        document.getElementById("jobLabel").textContent = jobId ? "Job #" + jobId : "";
+
+        // back link goes to the right list for this user
+        fetch("SessionServlet").then(r => r.json()).then(s => {
+            const link = document.getElementById("backLink");
+            if (s.userRole === "WORKER") link.href = "worker/my-jobs.html";
+            else if (s.userRole === "CUSTOMER") link.href = "customer/my-bookings.html";
+            else link.href = "index.html";
+        }).catch(() => {});
+
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        }
+
+        async function poll() {
+            if (!jobId) return;
+            try {
+                const res = await fetch("ChatServlet?action=history&jobId=" + encodeURIComponent(jobId) + "&after=" + lastId);
+                const data = await res.json();
+                const box = document.getElementById("messages");
+
+                if (!data.success) {
+                    document.getElementById("emptyHint").textContent = data.message;
+                    document.getElementById("sendBtn").disabled = true;
+                    document.getElementById("msgInput").disabled = true;
+                    clearInterval(timer);
+                    return;
+                }
+
+                document.getElementById("partnerName").textContent = data.partnerName || "Chat";
+
+                if (data.messages.length > 0) {
+                    const hint = document.getElementById("emptyHint");
+                    if (hint) hint.remove();
+                    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+
+                    data.messages.forEach(m => {
+                        lastId = Math.max(lastId, m.id);
+                        box.insertAdjacentHTML("beforeend", `
+                            <div class="flex ${m.mine ? "justify-end" : "justify-start"}">
+                                <div class="max-w-xs px-3 py-2 rounded-lg ${m.mine ? "bg-indigo-600 text-white" : "bg-white text-gray-800 shadow"}">
+                                    <p class="text-sm break-words">${esc(m.body)}</p>
+                                    <p class="text-[10px] mt-1 ${m.mine ? "text-indigo-200" : "text-gray-400"}">${esc(m.createdAt)}</p>
+                                </div>
+                            </div>`);
+                    });
+                    if (nearBottom || lastId === data.messages[data.messages.length - 1].id) box.scrollTop = box.scrollHeight;
+                } else if (lastId === 0) {
+                    document.getElementById("emptyHint").textContent = "No messages yet. Say hello 👋";
+                }
+            } catch (e) { /* try again on next tick */ }
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById("msgInput");
+            const btn = document.getElementById("sendBtn");
+            const warn = document.getElementById("warn");
+            const text = input.value.trim();
+            if (!text) return;
+
+            btn.disabled = true;
+            warn.classList.add("hidden");
+            try {
+                const res = await fetch("ChatServlet", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body: "action=send&jobId=" + encodeURIComponent(jobId) + "&body=" + encodeURIComponent(text)
+                });
+                const data = await res.json();
+                if (data.success) {
+                    input.value = "";
+                    await poll();
+                } else {
+                    warn.textContent = data.message;
+                    warn.classList.remove("hidden");
+                }
+            } catch (e) {
+                warn.textContent = "Network error. Please try again.";
+                warn.classList.remove("hidden");
+            } finally {
+                btn.disabled = false;
+                input.focus();
+            }
+        }
+
+        document.getElementById("msgInput").addEventListener("keydown", e => { if (e.key === "Enter") sendMessage(); });
+
+        poll();
+        timer = setInterval(poll, 3000);
+    </script>
+    <script src="assets/js/session-guard.js"></script>
+</body>
+</html>

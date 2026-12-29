@@ -24,12 +24,19 @@ public class PostJobServlet extends HttpServlet {
             job.setCityId(Integer.parseInt(request.getParameter("cityId")));
             job.setScheduledTime(request.getParameter("scheduledTime"));
 
+            String latParam = request.getParameter("addressLat");
+            String lngParam = request.getParameter("addressLng");
+
+            Double lat = (latParam != null && !latParam.isEmpty()) ? Double.parseDouble(latParam) : null;
+            Double lng = (lngParam != null && !lngParam.isEmpty()) ? Double.parseDouble(lngParam) : null;
+
             JobDAO jobDAO = new JobDAO();
-            int jobId = jobDAO.saveJob(job);
+            int jobId = jobDAO.saveJobWithLocation(job, lat, lng);
 
             response.getWriter().write("{\"success\": true, \"jobId\": " + jobId + "}");
         } catch (Exception e) {
-            response.getWriter().write("{\"success\": false, \"message\": \"Job posting failed\"}");
+            e.printStackTrace();
+            response.getWriter().write("{\"success\": false, \"message\": \"" + e.getMessage() + "\"}");
         }
     }
 }

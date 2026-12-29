@@ -23,6 +23,24 @@ public class JobDAO {
         }
     }
 
+    public int saveJobWithLocation(Job job, Double lat, Double lng) throws SQLException {
+        String sql = "INSERT INTO jobs (customer_id, category_id, description, address, city_id, scheduled_time, address_lat, address_lng) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        try (Connection con = GigNestDB.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, job.getCustomerId());
+            ps.setInt(2, job.getCategoryId());
+            ps.setString(3, job.getDescription());
+            ps.setString(4, job.getAddress());
+            ps.setInt(5, job.getCityId());
+            ps.setString(6, job.getScheduledTime());
+            if (lat != null) ps.setDouble(7, lat); else ps.setNull(7, Types.DECIMAL);
+            if (lng != null) ps.setDouble(8, lng); else ps.setNull(8, Types.DECIMAL);
+            ps.executeUpdate();
+            ResultSet keys = ps.getGeneratedKeys();
+            return keys.next() ? keys.getInt(1) : -1;
+        }
+    }
+
     public void updateJobStatus(int jobId, String status) throws SQLException {
         String sql = "UPDATE jobs SET status = ? WHERE id = ?";
         try (Connection con = GigNestDB.getConnection();
@@ -73,7 +91,7 @@ public class JobDAO {
     }
 
     public List<Map<String, Object>> getJobsForCustomerFull(int customerId) throws SQLException {
-        String sql = "SELECT j.id, sc.name AS categoryName, j.description, j.address, j.scheduled_time, j.status, u.name AS workerName, (SELECT COUNT(*) FROM ratings r WHERE r.job_id = j.id) AS isRated FROM jobs j JOIN service_categories sc ON j.category_id = sc.id LEFT JOIN job_assignments ja ON j.id = ja.job_id LEFT JOIN users u ON ja.worker_id = u.id WHERE j.customer_id = ? ORDER BY j.created_at DESC";
+        String sql = "SELECT j.id, sc.name AS categoryName, j.description, j.address, j.scheduled_time, j.status, j.address_lat, j.address_lng, u.name AS workerName, ja.worker_id AS workerId, (SELECT COUNT(*) FROM ratings r WHERE r.job_id = j.id) AS isRated, (SELECT COUNT(*) FROM escrow e WHERE e.job_id = j.id) AS isPaid FROM jobs j JOIN service_categories sc ON j.category_id = sc.id LEFT JOIN job_assignments ja ON j.id = ja.job_id LEFT JOIN users u ON ja.worker_id = u.id WHERE j.customer_id = ? ORDER BY j.created_at DESC";
         List<Map<String, Object>> list = new ArrayList<>();
         try (Connection con = GigNestDB.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
@@ -88,7 +106,11 @@ public class JobDAO {
                 row.put("scheduledTime", rs.getString("scheduled_time"));
                 row.put("status", rs.getString("status"));
                 row.put("workerName", rs.getString("workerName"));
+                row.put("workerId", rs.getInt("workerId"));
+                row.put("addressLat", rs.getObject("address_lat"));
+                row.put("addressLng", rs.getObject("address_lng"));
                 row.put("isRated", rs.getInt("isRated") > 0);
+                row.put("isPaid", rs.getInt("isPaid") > 0);
                 list.add(row);
             }
         }

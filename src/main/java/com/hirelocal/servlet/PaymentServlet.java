@@ -1,8 +1,10 @@
 package com.hirelocal.servlet;
 
 import com.google.gson.Gson;
+import com.hirelocal.dao.NotificationDAO;
 import com.hirelocal.db.GigNestDB;
 import com.hirelocal.util.CommissionCalc;
+import com.hirelocal.websocket.NotificationSocket;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.*;
 import java.io.IOException;
@@ -42,8 +44,7 @@ public class PaymentServlet extends HttpServlet {
             String checkSql = "SELECT id FROM escrow WHERE job_id = ?";
             PreparedStatement checkPs = con.prepareStatement(checkSql);
             checkPs.setInt(1, jobId);
-            ResultSet checkRs = checkPs.executeQuery();
-            if (checkRs.next()) {
+            if (checkPs.executeQuery().next()) {
                 response.getWriter().write("{\"success\": false, \"message\": \"Payment already done\"}");
                 return;
             }
@@ -79,6 +80,11 @@ public class PaymentServlet extends HttpServlet {
             txnPs.setInt(2, jobId);
             txnPs.setDouble(3, workerEarning);
             txnPs.executeUpdate();
+
+            String notifMsg = "Payment received! ₹" + workerEarning + " credited to your wallet for Job ID: " + jobId;
+            NotificationDAO notificationDAO = new NotificationDAO();
+            notificationDAO.sendNotification(workerId, notifMsg);
+            NotificationSocket.sendNotification(workerId, "{\"type\":\"PAYMENT_RECEIVED\",\"message\":\"" + notifMsg + "\"}");
 
             Map<String, Object> result = new HashMap<>();
             result.put("success", true);

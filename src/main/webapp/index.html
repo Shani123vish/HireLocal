@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HireLocal — Local Services in Madhya Pradesh</title>
     <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-gray-50">
 
+    <!-- NAVBAR -->
     <nav class="bg-blue-700 text-white p-4 flex justify-between items-center">
         <h1 class="text-2xl font-bold">🔧 HireLocal</h1>
         <div class="space-x-4">
@@ -15,30 +17,143 @@
         </div>
     </nav>
 
-    <section class="text-center py-20 px-4">
+    <!-- HERO -->
+    <section class="text-center py-16 px-4 bg-gradient-to-b from-blue-50 to-gray-50">
         <h2 class="text-4xl font-bold text-gray-800 mb-4">Your Trusted Local Service Platform</h2>
         <p class="text-gray-500 text-lg mb-8">Verified local workers — Electrician, Plumber, Cleaner and much more</p>
-        <a href="register.html" class="bg-blue-700 text-white px-8 py-3 rounded-lg text-lg font-bold">Get Started</a>
+
+        <!-- SEARCH + CATEGORY DROPDOWN -->
+        <div class="max-w-xl mx-auto bg-white p-4 rounded-xl shadow-md flex flex-col sm:flex-row gap-3">
+            <select id="serviceSelect" class="flex-1 border border-gray-300 rounded-lg px-4 py-3 text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="" disabled selected>Select a Service</option>
+                <option value="electrician">⚡ Electrician</option>
+                <option value="plumber">🔧 Plumber</option>
+                <option value="carpenter">🪚 Carpenter</option>
+                <option value="ac-repair">❄️ AC Repair</option>
+                <option value="painter">🎨 Painter</option>
+                <option value="house-cleaning">🧹 House Cleaning</option>
+                <option value="car-washing">🚗 Car Washing</option>
+                <option value="salon-at-home">💇 Salon at Home</option>
+                <option value="yoga-trainer">🧘 Yoga Trainer</option>
+                <option value="packers-movers">📦 Packers & Movers</option>
+            </select>
+            <button onclick="findWorker()" class="bg-blue-700 text-white px-6 py-3 rounded-lg font-bold hover:bg-blue-800 transition">
+                Find a Worker
+            </button>
+        </div>
+        <p class="text-sm text-gray-400 mt-3">🔒 All bookings & payments happen safely through HireLocal — no need to share personal phone numbers</p>
     </section>
 
-    <section class="grid grid-cols-2 md:grid-cols-4 gap-6 px-8 pb-16">
-        <div class="bg-white p-6 rounded-lg shadow text-center">
+    <!-- CATEGORY CARDS (all services from the list) -->
+    <section class="grid grid-cols-2 md:grid-cols-5 gap-6 px-8 pb-16 max-w-6xl mx-auto">
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
             <div class="text-4xl mb-2">⚡</div>
             <p class="font-semibold">Electrician</p>
         </div>
-        <div class="bg-white p-6 rounded-lg shadow text-center">
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
             <div class="text-4xl mb-2">🔧</div>
             <p class="font-semibold">Plumber</p>
         </div>
-        <div class="bg-white p-6 rounded-lg shadow text-center">
-            <div class="text-4xl mb-2">🧹</div>
-            <p class="font-semibold">House Cleaning</p>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">🪚</div>
+            <p class="font-semibold">Carpenter</p>
         </div>
-        <div class="bg-white p-6 rounded-lg shadow text-center">
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
             <div class="text-4xl mb-2">❄️</div>
             <p class="font-semibold">AC Repair</p>
         </div>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">🎨</div>
+            <p class="font-semibold">Painter</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">🧹</div>
+            <p class="font-semibold">House Cleaning</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">🚗</div>
+            <p class="font-semibold">Car Washing</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">💇</div>
+            <p class="font-semibold">Salon at Home</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">🧘</div>
+            <p class="font-semibold">Yoga Trainer</p>
+        </div>
+        <div class="bg-white p-6 rounded-lg shadow text-center hover:shadow-lg transition cursor-pointer">
+            <div class="text-4xl mb-2">📦</div>
+            <p class="font-semibold">Packers & Movers</p>
+        </div>
     </section>
+
+    <!-- WHY BOOK THROUGH US (TRUST SECTION) -->
+    <section class="bg-blue-700 text-white py-16 px-6">
+        <div class="max-w-5xl mx-auto text-center mb-10">
+            <h3 class="text-3xl font-bold mb-3">Why Book Through HireLocal?</h3>
+            <p class="text-blue-100">Safe, transparent booking with no need for direct contact — a win for both sides</p>
+        </div>
+        <div class="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto">
+            <div class="bg-blue-800 p-6 rounded-xl">
+                <div class="text-3xl mb-3">🛡️</div>
+                <h4 class="font-bold text-lg mb-2">Verified & Safe</h4>
+                <p class="text-blue-100 text-sm">Every worker is ID-verified. Customers get reliable service, and workers get genuine leads.</p>
+            </div>
+            <div class="bg-blue-800 p-6 rounded-xl">
+                <div class="text-3xl mb-3">💬</div>
+                <h4 class="font-bold text-lg mb-2">In-App Chat & Call</h4>
+                <p class="text-blue-100 text-sm">Talk within the app without sharing personal numbers. Privacy protected for both sides.</p>
+            </div>
+            <div class="bg-blue-800 p-6 rounded-xl">
+                <div class="text-3xl mb-3">💳</div>
+                <h4 class="font-bold text-lg mb-2">Secure Payment</h4>
+                <p class="text-blue-100 text-sm">Payments run through the platform — customers get billing proof, workers get payment guarantee.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- FOR CUSTOMERS & FOR WORKERS -->
+    <section class="grid md:grid-cols-2 gap-8 px-8 py-16 max-w-6xl mx-auto">
+        <div class="bg-white p-8 rounded-xl shadow border-t-4 border-blue-600">
+            <h4 class="text-2xl font-bold mb-4 text-blue-700">👤 For Customers</h4>
+            <ul class="space-y-3 text-gray-600">
+                <li>✅ Only verified, rated workers</li>
+                <li>✅ Fixed, transparent pricing — no overcharging</li>
+                <li>✅ Complaint/refund support if the work isn't up to standard</li>
+                <li>✅ Your booking history is always saved safely in the app</li>
+            </ul>
+            <a href="register.html" class="inline-block mt-6 bg-blue-700 text-white px-6 py-2 rounded-lg font-semibold">Book a Service</a>
+        </div>
+        <div class="bg-white p-8 rounded-xl shadow border-t-4 border-yellow-500">
+            <h4 class="text-2xl font-bold mb-4 text-yellow-600">🧰 For Workers</h4>
+            <ul class="space-y-3 text-gray-600">
+                <li>✅ Genuine local customers, no middleman commission</li>
+                <li>✅ Guaranteed payment through the platform</li>
+                <li>✅ Build your rating and get more work</li>
+                <li>✅ Manage your schedule right from the app</li>
+            </ul>
+            <a href="register.html" class="inline-block mt-6 bg-yellow-500 text-black px-6 py-2 rounded-lg font-semibold">Register as Worker</a>
+        </div>
+    </section>
+
+    <!-- FOOTER NOTE -->
+    <footer class="bg-gray-900 text-gray-300 text-center py-6 text-sm">
+        <p>⚠️ Note: Contacting a worker directly instead of booking through HireLocal puts you at risk of fraud and unsafe service. Always book through the app.</p>
+        <p class="mt-2">© 2026 HireLocal — Madhya Pradesh</p>
+    </footer>
+
+    <script>
+        function findWorker() {
+            const service = document.getElementById('serviceSelect').value;
+            if (!service) {
+                alert('Please select a service first.');
+                return;
+            }
+            // Redirect to a results/register page with the chosen category
+            window.location.href = 'register.html?service=' + encodeURIComponent(service);
+        }
+    </script>
 
 </body>
 </html>

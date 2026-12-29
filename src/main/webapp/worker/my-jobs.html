@@ -15,10 +15,10 @@
     <div class="max-w-3xl mx-auto p-6">
         <h2 class="text-2xl font-bold text-gray-700 mb-4">My Jobs</h2>
 
-        <div class="flex gap-3 mb-6">
+        <div class="flex gap-3 mb-6 flex-wrap">
             <button onclick="filterJobs('ALL')" class="px-4 py-2 rounded bg-gray-700 text-white">All</button>
             <button onclick="filterJobs('ACCEPTED')" class="px-4 py-2 rounded bg-blue-600 text-white">Accepted</button>
-            <button onclick="filterJobs('ONGOING')" class="px-4 py-2 rounded bg-yellow-500 text-white">Ongoing</button>
+            <button onclick="filterJobs('STARTED')" class="px-4 py-2 rounded bg-yellow-500 text-white">Ongoing</button>
             <button onclick="filterJobs('COMPLETED')" class="px-4 py-2 rounded bg-green-600 text-white">Completed</button>
         </div>
 
@@ -27,8 +27,67 @@
         </div>
     </div>
 
+    <div id="extensionModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl p-6 w-full max-w-md">
+            <h3 class="text-lg font-bold text-gray-700 mb-4">🔧 Request Job Extension</h3>
+            <input type="hidden" id="extJobId">
+
+            <div class="mb-4">
+                <label class="block text-gray-600 mb-1">What is the problem?</label>
+                <textarea id="extReason" class="w-full border rounded px-3 py-2" rows="3"
+                    placeholder="e.g. Motor is burnt, need to go to shop to get a new one"></textarea>
+            </div>
+
+            <div class="mb-4">
+                <label class="block text-gray-600 mb-1">Upload photo of damaged part</label>
+                <input type="file" id="extPhoto" accept="image/*" class="w-full border rounded px-3 py-2">
+                <div id="photoPreview" class="hidden mt-2">
+                    <img id="previewImg" class="w-full h-32 object-cover rounded-lg border">
+                </div>
+            </div>
+
+            <div class="mb-6">
+                <label class="block text-gray-600 mb-1">Estimated completion time</label>
+                <select id="extTime" class="w-full border rounded px-3 py-2">
+                    <option value="30 minutes">30 minutes</option>
+                    <option value="1 hour">1 hour</option>
+                    <option value="2 hours">2 hours</option>
+                    <option value="3 hours">3 hours</option>
+                    <option value="Tomorrow">Tomorrow</option>
+                    <option value="2 days">2 days</option>
+                </select>
+            </div>
+
+            <div id="extMsg" class="hidden p-3 rounded mb-4 text-sm"></div>
+
+            <div class="flex gap-3">
+                <button onclick="submitExtension()" class="flex-1 bg-orange-500 text-white py-2 rounded font-bold hover:bg-orange-600">
+                    Send Request
+                </button>
+                <button onclick="closeExtensionModal()" class="flex-1 bg-gray-200 text-gray-700 py-2 rounded font-bold">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="locationModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl p-5 w-full max-w-lg">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="font-bold text-gray-700">📍 Share Live Location</h3>
+                <button onclick="stopSharing()" class="text-red-500 font-semibold">Stop & Close</button>
+            </div>
+            <div id="workerMap" class="w-full h-64 rounded-lg bg-gray-100"></div>
+            <p id="locationStatus" class="text-sm text-gray-500 mt-2 text-center">Getting your location...</p>
+        </div>
+    </div>
+
     <script>
         let allJobs = [];
+        let activeJobId = null;
+        let locationInterval = null;
+        let map = null;
+        let marker = null;
 
         async function loadJobs() {
             try {
@@ -59,26 +118,59 @@
 
             jobs.forEach(job => {
                 const nextAction = getNextAction(job.status);
+                const navLink = (job.addressLat && job.addressLng)
+                    ? `https://www.google.com/maps/dir/?api=1&destination=${job.addressLat},${job.addressLng}`
+                    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.address)}`;
+
                 container.innerHTML += `
                     <div class="bg-white p-4 rounded-lg shadow">
-                        <div class="flex justify-between items-center">
-                            <div>
+                        <div class="flex justify-between items-start">
+                            <div class="flex-1">
                                 <p class="font-semibold">${job.categoryName}</p>
                                 <p class="text-gray-500 text-sm">${job.description}</p>
                                 <p class="text-gray-400 text-xs mt-1">📍 ${job.address}</p>
                                 <p class="text-gray-400 text-xs">🕐 ${job.scheduledTime}</p>
+                                ${job.extensionStatus === 'REQUESTED' ? `
+                                <div class="mt-2 bg-orange-50 border border-orange-200 rounded p-2">
+                                    <p class="text-orange-600 text-xs font-semibold">⏳ Extension requested — waiting for customer approval</p>
+                                    <p class="text-orange-500 text-xs">Estimated: ${job.estimatedTime}</p>
+                                </div>` : ""}
+                                ${job.extensionStatus === 'APPROVED' ? `
+                                <div class="mt-2 bg-green-50 border border-green-200 rounded p-2">
+                                    <p class="text-green-600 text-xs font-semibold">✅ Extension approved! You can proceed.</p>
+                                </div>` : ""}
                             </div>
-                            <div class="text-right ml-4">
-                                <span class="text-xs px-2 py-1 rounded-full font-semibold
+                            <div class="text-right ml-4 space-y-2">
+                                <span class="block text-xs px-2 py-1 rounded-full font-semibold
                                     ${job.status === 'COMPLETED' ? 'bg-green-100 text-green-700' :
                                       job.status === 'STARTED' ? 'bg-yellow-100 text-yellow-700' :
                                       'bg-blue-100 text-blue-700'}">
                                     ${job.status}
                                 </span>
-                                ${nextAction ? `<br><button onclick="updateStatus(${job.jobId}, '${nextAction.status}')"
-                                    class="mt-2 bg-blue-600 text-white px-3 py-1 rounded text-sm hover:bg-blue-700">
+                                ${nextAction && job.extensionStatus !== 'REQUESTED' ? `
+                                <button onclick="updateStatus(${job.jobId}, '${nextAction.status}')"
+                                    class="block w-full bg-blue-600 text-white px-3 py-1 rounded text-sm hover:bg-blue-700">
                                     ${nextAction.label}
                                 </button>` : ""}
+                                ${job.status === 'STARTED' ? `
+                                <button onclick="openExtensionModal(${job.jobId})"
+                                    class="block w-full bg-orange-500 text-white px-3 py-1 rounded text-sm hover:bg-orange-600">
+                                    ⏱️ Need More Time
+                                </button>
+                                <button onclick="openLocationSharing(${job.jobId})"
+                                    class="block w-full bg-green-500 text-white px-3 py-1 rounded text-sm hover:bg-green-600">
+                                    📍 Share Location
+                                </button>` : ""}
+                                ${job.status === 'ACCEPTED' || job.status === 'STARTED' ? `
+                                <a href="${navLink}" target="_blank"
+                                    class="block w-full text-center bg-blue-100 text-blue-700 px-3 py-1 rounded text-sm hover:bg-blue-200">
+                                    🗺️ Navigate
+                                </a>` : ""}
+                                ${['ACCEPTED', 'STARTED', 'COMPLETED'].includes(job.status) ? `
+                                <a href="../chat.html?jobId=${job.jobId}"
+                                    class="block w-full text-center bg-indigo-500 text-white px-3 py-1 rounded text-sm hover:bg-indigo-600">
+                                    💬 Chat <span class="chat-badge hidden ml-1 bg-red-500 text-white rounded-full px-2 text-xs" data-job="${job.jobId}"></span>
+                                </a>` : ""}
                             </div>
                         </div>
                     </div>`;
@@ -101,7 +193,137 @@
             if (data && data.success) loadJobs();
         }
 
+        function openExtensionModal(jobId) {
+            document.getElementById("extJobId").value = jobId;
+            document.getElementById("extReason").value = "";
+            document.getElementById("extPhoto").value = "";
+            document.getElementById("photoPreview").classList.add("hidden");
+            document.getElementById("extMsg").classList.add("hidden");
+            document.getElementById("extensionModal").classList.remove("hidden");
+        }
+
+        function closeExtensionModal() {
+            document.getElementById("extensionModal").classList.add("hidden");
+        }
+
+        document.addEventListener("DOMContentLoaded", function() {
+            document.getElementById("extPhoto").addEventListener("change", function(e) {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = function(ev) {
+                        document.getElementById("previewImg").src = ev.target.result;
+                        document.getElementById("photoPreview").classList.remove("hidden");
+                    };
+                    reader.readAsDataURL(file);
+                }
+            });
+        });
+
+        async function submitExtension() {
+            const jobId = document.getElementById("extJobId").value;
+            const reason = document.getElementById("extReason").value;
+            const estimatedTime = document.getElementById("extTime").value;
+            const photoFile = document.getElementById("extPhoto").files[0];
+
+            if (!reason) {
+                showExtMsg("Please describe the problem", false);
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("action", "requestExtension");
+            formData.append("jobId", jobId);
+            formData.append("reason", reason);
+            formData.append("estimatedTime", estimatedTime);
+            if (photoFile) formData.append("photo", photoFile);
+
+            const res = await fetch("../JobExtensionServlet", { method: "POST", body: formData });
+            const data = await res.json();
+
+            if (data.success) {
+                showExtMsg("Extension request sent to customer!", true);
+                setTimeout(() => { closeExtensionModal(); loadJobs(); }, 1500);
+            } else {
+                showExtMsg(data.message, false);
+            }
+        }
+
+        function showExtMsg(text, success) {
+            const msg = document.getElementById("extMsg");
+            msg.classList.remove("hidden");
+            msg.className = "p-3 rounded mb-4 text-sm " + (success ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700");
+            msg.textContent = text;
+        }
+
+        function openLocationSharing(jobId) {
+            activeJobId = jobId;
+            document.getElementById("locationModal").classList.remove("hidden");
+            startLocationSharing();
+        }
+
+        function startLocationSharing() {
+            if (!navigator.geolocation) {
+                document.getElementById("locationStatus").textContent = "Geolocation not supported.";
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(pos => {
+                initMap(pos.coords.latitude, pos.coords.longitude);
+                sendLocation(pos.coords.latitude, pos.coords.longitude);
+            });
+            locationInterval = setInterval(() => {
+                navigator.geolocation.getCurrentPosition(pos => {
+                    updateMapMarker(pos.coords.latitude, pos.coords.longitude);
+                    sendLocation(pos.coords.latitude, pos.coords.longitude);
+                });
+            }, 10000);
+        }
+
+        function initMap(lat, lng) {
+            map = new google.maps.Map(document.getElementById("workerMap"), {
+                center: { lat, lng }, zoom: 15
+            });
+            marker = new google.maps.Marker({ position: { lat, lng }, map, title: "Your Location" });
+            document.getElementById("locationStatus").textContent = "✅ Sharing live location with customer";
+        }
+
+        function updateMapMarker(lat, lng) {
+            if (marker) { marker.setPosition({ lat, lng }); map.panTo({ lat, lng }); }
+        }
+
+        async function sendLocation(lat, lng) {
+            await fetch("../LocationServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "lat=" + lat + "&lng=" + lng + "&jobId=" + activeJobId
+            });
+        }
+
+        function stopSharing() {
+            if (locationInterval) { clearInterval(locationInterval); locationInterval = null; }
+            document.getElementById("locationModal").classList.add("hidden");
+            activeJobId = null; map = null; marker = null;
+        }
+
         loadJobs();
     </script>
+
+   <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCZ9j6UxHJo2HpFluEHIMAAzcvwX7HsWdw">
+        // unread-message badge on the Chat buttons (refreshes every 8 seconds)
+        async function refreshChatBadges() {
+            try {
+                const d = await (await fetch("../ChatServlet?action=unread")).json();
+                if (!d.success) return;
+                document.querySelectorAll(".chat-badge").forEach(b => {
+                    const n = d.unread[b.dataset.job] || 0;
+                    b.textContent = n;
+                    b.classList.toggle("hidden", n === 0);
+                });
+            } catch (e) { /* badge is optional */ }
+        }
+        setInterval(refreshChatBadges, 8000);
+        setTimeout(refreshChatBadges, 1500);
+
+</script>X
 </body>
 </html>

@@ -19,18 +19,57 @@
         </div>
     </div>
 
-    <div id="payModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
+    <div id="extensionDetailModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl p-6 w-full max-w-md">
+            <h3 class="text-lg font-bold text-gray-700 mb-4">⏱️ Worker Needs More Time</h3>
+            <input type="hidden" id="extDetailJobId">
+
+            <div class="bg-orange-50 rounded-lg p-4 mb-4">
+                <p class="text-sm text-gray-600 mb-1"><strong>Problem:</strong></p>
+                <p id="extDetailReason" class="text-gray-700 text-sm"></p>
+            </div>
+
+            <div id="extDetailPhotoBox" class="hidden mb-4">
+                <p class="text-sm text-gray-600 mb-1"><strong>Photo of damaged part:</strong></p>
+                <img id="extDetailPhoto" class="w-full h-40 object-cover rounded-lg border">
+            </div>
+
+            <div class="bg-blue-50 rounded-lg p-3 mb-6">
+                <p class="text-sm text-gray-600">⏰ Estimated completion: <strong id="extDetailTime"></strong></p>
+            </div>
+
+            <p class="text-gray-500 text-sm mb-4">Worker will go to shop to get the part. You can track their live location.</p>
+
+            <div class="flex gap-3">
+                <button onclick="respondExtension('approved')"
+                    class="flex-1 bg-green-600 text-white py-2 rounded font-bold hover:bg-green-700">
+                    ✅ Approve
+                </button>
+                <button onclick="respondExtension('rejected')"
+                    class="flex-1 bg-red-500 text-white py-2 rounded font-bold hover:bg-red-600">
+                    ❌ Reject
+                </button>
+            </div>
+            <button onclick="closeExtDetailModal()" class="w-full mt-2 text-gray-500 underline text-sm">Cancel</button>
+        </div>
+    </div>
+
+    <div id="mapModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+        <div class="bg-white rounded-xl p-5 w-full max-w-lg">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="font-bold text-gray-700">🗺️ Worker Live Location</h3>
+                <button onclick="closeMap()" class="text-red-500 font-semibold">Close</button>
+            </div>
+            <div id="customerMap" class="w-full h-72 rounded-lg bg-gray-100"></div>
+            <p id="mapStatus" class="text-sm text-gray-500 mt-2 text-center">Loading worker location...</p>
+        </div>
+    </div>
+
+    <div id="payModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
         <div class="bg-white rounded-xl p-6 w-96">
-            <h3 class="text-lg font-bold mb-2">💳 Pay for Job</h3>
+            <h3 class="text-lg font-bold mb-4">💳 Pay for Job</h3>
             <input type="hidden" id="payJobId">
             <input type="hidden" id="payWorkerId">
-            <div class="bg-gray-50 rounded-lg p-4 mb-4">
-                <div class="flex justify-between text-sm mb-2">
-                    <span class="text-gray-500">Service Amount</span>
-                    <span class="font-bold text-blue-700" id="payAmount">₹0</span>
-                </div>
-                <p class="text-xs text-gray-400">* After payment, worker will receive their earnings</p>
-            </div>
             <input type="number" id="payAmountInput" placeholder="Enter amount (₹)" class="w-full border rounded px-3 py-2 mb-4">
             <button onclick="submitPayment()" class="w-full bg-green-600 text-white py-2 rounded font-bold hover:bg-green-700">Pay Now</button>
             <button onclick="closePayModal()" class="w-full mt-2 text-gray-500 underline text-sm">Cancel</button>
@@ -38,7 +77,7 @@
         </div>
     </div>
 
-    <div id="ratingModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
+    <div id="ratingModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
         <div class="bg-white rounded-xl p-6 w-80">
             <h3 class="text-lg font-bold mb-4">Rate the Worker ⭐</h3>
             <input type="hidden" id="rateJobId">
@@ -58,6 +97,48 @@
 
     <script>
         let selectedStars = 0;
+        let trackingJobId = null;
+        let trackingInterval = null;
+        let customerMap = null;
+        let workerMarker = null;
+
+        // unread-message badge on the Chat buttons (refreshes every 8 seconds)
+        async function refreshChatBadges() {
+            try {
+                const d = await (await fetch("../ChatServlet?action=unread")).json();
+                if (!d.success) return;
+                document.querySelectorAll(".chat-badge").forEach(b => {
+                    const n = d.unread[b.dataset.job] || 0;
+                    b.textContent = n;
+                    b.classList.toggle("hidden", n === 0);
+                });
+            } catch (e) { /* badge is optional */ }
+        }
+        setInterval(refreshChatBadges, 8000);
+        setTimeout(refreshChatBadges, 1500);
+
+        async function openDispute(jobId) {
+            const reason = prompt("What went wrong with this job? (at least 10 characters)");
+            if (!reason) return;
+            const res = await fetch("../DisputeServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "action=raise&jobId=" + jobId + "&reason=" + encodeURIComponent(reason)
+            });
+            const d = await res.json();
+            alert(d.message);
+            if (d.success) loadBookings();
+        }
+
+        async function toggleFavorite(workerId) {
+            const res = await fetch("../FavoriteServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "action=toggle&workerId=" + workerId
+            });
+            const d = await res.json();
+            alert(d.success ? (d.favorited ? "Worker saved. They will show first when you book this service." : "Worker removed from saved list.") : d.message);
+        }
 
         async function loadBookings() {
             try {
@@ -71,15 +152,33 @@
                     return;
                 }
 
+                let disputes = {};
+                try {
+                    const dr = await (await fetch("../DisputeServlet?action=myStatus")).json();
+                    if (dr.success) disputes = dr.disputes;
+                } catch (e) { /* disputes are optional */ }
+
                 data.jobs.forEach(job => {
                     container.innerHTML += `
                         <div class="bg-white p-4 rounded-lg shadow">
                             <div class="flex justify-between items-start">
-                                <div>
+                                <div class="flex-1">
                                     <p class="font-semibold">${job.categoryName}</p>
                                     <p class="text-gray-500 text-sm">${job.description}</p>
                                     <p class="text-gray-400 text-xs">📍 ${job.address} | 🕐 ${job.scheduledTime}</p>
                                     ${job.workerName ? `<p class="text-gray-400 text-xs">👷 Worker: ${job.workerName}</p>` : ""}
+                                    ${job.extensionStatus === 'REQUESTED' ? `
+                                    <div class="mt-2 bg-orange-50 border border-orange-200 rounded p-2">
+                                        <p class="text-orange-600 text-xs font-semibold">⚠️ Worker needs more time!</p>
+                                        <button onclick="openExtensionDetail(${job.id})"
+                                            class="mt-1 text-xs bg-orange-500 text-white px-3 py-1 rounded font-semibold">
+                                            View Details & Decide
+                                        </button>
+                                    </div>` : ""}
+                                    ${job.extensionStatus === 'APPROVED' ? `
+                                    <div class="mt-2 bg-blue-50 border border-blue-200 rounded p-2">
+                                        <p class="text-blue-600 text-xs font-semibold">🔧 Worker went to get parts — Track location below</p>
+                                    </div>` : ""}
                                 </div>
                                 <div class="text-right ml-4 space-y-2">
                                     <span class="block text-xs px-2 py-1 rounded-full font-semibold
@@ -89,27 +188,120 @@
                                           'bg-blue-100 text-blue-700'}">
                                         ${job.status}
                                     </span>
+                                    ${job.status === 'ONGOING' || job.extensionStatus === 'APPROVED' ? `
+                                    <button onclick="openMap(${job.id})"
+                                        class="block text-xs bg-blue-500 text-white px-2 py-1 rounded font-semibold hover:bg-blue-600">
+                                        🗺️ Track Worker
+                                    </button>` : ""}
                                     ${(job.status === 'PENDING' || job.status === 'ASSIGNED') ? `
-                                        <button onclick="cancelJob(${job.id})"
-                                            class="text-xs text-red-500 underline block">Cancel</button>` : ""}
+                                    <button onclick="cancelJob(${job.id})"
+                                        class="block text-xs text-red-500 underline">Cancel</button>` : ""}
                                     ${job.status === 'COMPLETED' && !job.isPaid ? `
-                                        <button onclick="openPayModal(${job.id}, ${job.workerId})"
-                                            class="text-xs bg-green-500 text-white px-2 py-1 rounded font-semibold block">
-                                            💳 Pay Worker
-                                        </button>` : ""}
+                                    <button onclick="openPayModal(${job.id}, ${job.workerId})"
+                                        class="block text-xs bg-green-500 text-white px-2 py-1 rounded font-semibold">
+                                        💳 Pay Worker
+                                    </button>` : ""}
                                     ${job.status === 'COMPLETED' && job.isPaid && !job.isRated ? `
-                                        <button onclick="openRating(${job.id})"
-                                            class="text-xs bg-yellow-400 text-black px-2 py-1 rounded font-semibold block">
-                                            ⭐ Rate Worker
-                                        </button>` : ""}
+                                    <button onclick="openRating(${job.id})"
+                                        class="block text-xs bg-yellow-400 text-black px-2 py-1 rounded font-semibold">
+                                        ⭐ Rate Worker
+                                    </button>` : ""}
                                     ${job.isPaid ? `<p class="text-xs text-green-600 font-semibold">Paid ✅</p>` : ""}
                                     ${job.isRated ? `<p class="text-xs text-gray-400">Rated ✅</p>` : ""}
+                                    ${job.workerName && ['ASSIGNED', 'ONGOING', 'COMPLETED'].includes(job.status) ? `
+                                    <a href="../chat.html?jobId=${job.id}"
+                                        class="block text-xs bg-indigo-500 text-white px-2 py-1 rounded font-semibold text-center hover:bg-indigo-600">💬 Chat <span class="chat-badge hidden ml-1 bg-red-500 text-white rounded-full px-2 text-xs" data-job="${job.id}"></span></a>` : ""}
+                                    ${job.isPaid && !disputes[job.id] ? `
+                                    <button onclick="openDispute(${job.id})" class="block text-xs text-red-500 underline">Report a problem</button>` : ""}
+                                    ${disputes[job.id] ? `<p class="text-xs text-orange-600 font-semibold">Report: ${disputes[job.id]}</p>` : ""}
+                                    ${job.workerId ? `
+                                    <button onclick="toggleFavorite(${job.workerId})" class="block text-xs text-pink-600 underline">❤ Save worker</button>` : ""}
                                 </div>
                             </div>
                         </div>`;
                 });
             } catch (e) {
                 document.getElementById("bookingList").innerHTML = "<p class='text-red-400'>Error: " + e.message + "</p>";
+            }
+        }
+
+        async function openExtensionDetail(jobId) {
+            document.getElementById("extDetailJobId").value = jobId;
+
+            const res = await fetch("../JobExtensionServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "action=getExtensionDetails&jobId=" + jobId
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                document.getElementById("extDetailReason").textContent = data.reason;
+                document.getElementById("extDetailTime").textContent = data.estimatedTime;
+
+                if (data.photo) {
+                    document.getElementById("extDetailPhoto").src = data.photo;
+                    document.getElementById("extDetailPhotoBox").classList.remove("hidden");
+                } else {
+                    document.getElementById("extDetailPhotoBox").classList.add("hidden");
+                }
+
+                document.getElementById("extensionDetailModal").classList.remove("hidden");
+            }
+        }
+
+        function closeExtDetailModal() {
+            document.getElementById("extensionDetailModal").classList.add("hidden");
+        }
+
+        async function respondExtension(decision) {
+            const jobId = document.getElementById("extDetailJobId").value;
+            const res = await fetch("../JobExtensionServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: "action=approveExtension&jobId=" + jobId + "&decision=" + decision
+            });
+            const data = await res.json();
+            if (data.success) { closeExtDetailModal(); loadBookings(); }
+        }
+
+        function openMap(jobId) {
+            trackingJobId = jobId;
+            document.getElementById("mapModal").classList.remove("hidden");
+            fetchWorkerLocation();
+            trackingInterval = setInterval(fetchWorkerLocation, 10000);
+        }
+
+        function closeMap() {
+            document.getElementById("mapModal").classList.add("hidden");
+            if (trackingInterval) { clearInterval(trackingInterval); trackingInterval = null; }
+            trackingJobId = null; customerMap = null; workerMarker = null;
+        }
+
+        async function fetchWorkerLocation() {
+            const res = await fetch("../LocationServlet?jobId=" + trackingJobId);
+            const data = await res.json();
+
+            if (data.success) {
+                const lat = data.lat;
+                const lng = data.lng;
+
+                if (!customerMap) {
+                    customerMap = new google.maps.Map(document.getElementById("customerMap"), {
+                        center: { lat, lng }, zoom: 15
+                    });
+                    workerMarker = new google.maps.Marker({
+                        position: { lat, lng }, map: customerMap,
+                        title: "Worker Location",
+                        icon: "http://maps.google.com/mapfiles/ms/icons/green-dot.png"
+                    });
+                } else {
+                    workerMarker.setPosition({ lat, lng });
+                    customerMap.panTo({ lat, lng });
+                }
+                document.getElementById("mapStatus").textContent = "Last updated: " + data.lastUpdate;
+            } else {
+                document.getElementById("mapStatus").textContent = "Worker location not available yet.";
             }
         }
 
@@ -130,10 +322,7 @@
             const workerId = document.getElementById("payWorkerId").value;
             const amount = document.getElementById("payAmountInput").value;
 
-            if (!amount || amount <= 0) {
-                showPayMsg("Please enter valid amount", false);
-                return;
-            }
+            if (!amount || amount <= 0) { showPayMsg("Please enter valid amount", false); return; }
 
             const res = await fetch("../PaymentServlet", {
                 method: "POST",
@@ -178,14 +367,8 @@
             document.getElementById("ratingModal").classList.remove("hidden");
         }
 
-        function closeRating() {
-            document.getElementById("ratingModal").classList.add("hidden");
-        }
-
-        function setStar(n) {
-            selectedStars = n;
-            document.getElementById("starCount").textContent = n;
-        }
+        function closeRating() { document.getElementById("ratingModal").classList.add("hidden"); }
+        function setStar(n) { selectedStars = n; document.getElementById("starCount").textContent = n; }
 
         async function submitRating() {
             const jobId = document.getElementById("rateJobId").value;
@@ -201,5 +384,7 @@
 
         loadBookings();
     </script>
+
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCZ9j6UxHJo2HpFluEHIMAAzcvwX7HsWdw"></script>
 </body>
 </html>

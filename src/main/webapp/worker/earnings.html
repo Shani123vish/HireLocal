@@ -30,6 +30,28 @@
             </div>
         </div>
 
+        <div class="bg-white p-5 rounded-lg shadow mb-6">
+            <h3 class="text-lg font-semibold text-gray-700 mb-1">Withdraw money</h3>
+            <p class="text-gray-500 text-sm mb-3">
+                Minimum &#8377;100. The amount is held from your wallet as soon as you request it.
+                If admin rejects the request, it comes back to your wallet.
+            </p>
+            <div class="flex gap-3">
+                <input id="withdrawAmount" type="number" min="100" step="1" placeholder="Amount in &#8377;"
+                       class="flex-1 border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-600">
+                <button id="withdrawBtn" onclick="requestWithdrawal()"
+                        class="bg-green-700 text-white px-5 py-2 rounded font-semibold hover:bg-green-800 disabled:opacity-50">
+                    Request withdrawal
+                </button>
+            </div>
+            <div id="withdrawMsg" class="hidden mt-2 text-sm"></div>
+
+            <h4 class="font-semibold text-gray-700 mt-5 mb-2">Withdrawal history</h4>
+            <div id="withdrawList" class="space-y-2">
+                <p class="text-gray-400 text-sm">Loading...</p>
+            </div>
+        </div>
+
         <div id="commissionWarning" class="hidden bg-red-50 border border-red-300 rounded-lg p-4 mb-6">
             <p class="text-red-700 font-semibold">⚠️ You have pending commission due!</p>
             <p class="text-red-600 text-sm mt-1">Pay commission to receive new job assignments.</p>
@@ -105,7 +127,81 @@
             }
         }
 
+        const STATUS_STYLE = {
+            PENDING:  "bg-yellow-100 text-yellow-800",
+            APPROVED: "bg-green-100 text-green-800",
+            REJECTED: "bg-red-100 text-red-700"
+        };
+
+        async function loadWithdrawals() {
+            const list = document.getElementById("withdrawList");
+            try {
+                const res = await fetch("../WithdrawalServlet", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body: "action=getHistory"
+                });
+                const data = await res.json();
+
+                if (!data.success) {
+                    list.innerHTML = "<p class='text-red-500 text-sm'>" + data.message + "</p>";
+                    return;
+                }
+                if (data.withdrawals.length === 0) {
+                    list.innerHTML = "<p class='text-gray-400 text-sm'>No withdrawals yet. Your requests will show up here.</p>";
+                    return;
+                }
+                list.innerHTML = data.withdrawals.map(w => `
+                    <div class="flex justify-between items-center border rounded px-3 py-2">
+                        <div>
+                            <p class="font-semibold">&#8377;${w.amount}</p>
+                            <p class="text-gray-400 text-xs">#${w.id} &middot; ${w.requestedAt ? w.requestedAt.substring(0, 16) : ""}</p>
+                        </div>
+                        <span class="text-xs px-2 py-1 rounded-full font-semibold ${STATUS_STYLE[w.status] || ""}">${w.status}</span>
+                    </div>`).join("");
+            } catch (e) {
+                list.innerHTML = "<p class='text-red-500 text-sm'>Could not load history.</p>";
+            }
+        }
+
+        async function requestWithdrawal() {
+            const input = document.getElementById("withdrawAmount");
+            const btn = document.getElementById("withdrawBtn");
+            const msg = document.getElementById("withdrawMsg");
+            const amount = parseFloat(input.value);
+
+            msg.classList.remove("hidden");
+            if (!amount || amount < 100) {
+                msg.className = "mt-2 text-sm text-red-600";
+                msg.textContent = "Enter at least \u20B9100.";
+                return;
+            }
+
+            btn.disabled = true;
+            try {
+                const res = await fetch("../WithdrawalServlet", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body: "action=request&amount=" + encodeURIComponent(amount)
+                });
+                const data = await res.json();
+                msg.className = "mt-2 text-sm " + (data.success ? "text-green-700" : "text-red-600");
+                msg.textContent = data.message;
+                if (data.success) {
+                    input.value = "";
+                    loadEarnings();
+                    loadWithdrawals();
+                }
+            } catch (e) {
+                msg.className = "mt-2 text-sm text-red-600";
+                msg.textContent = "Network error. Please try again.";
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         loadEarnings();
+        loadWithdrawals();
     </script>
 </body>
 </html>

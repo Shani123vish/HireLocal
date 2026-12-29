@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Announcements — HireLocal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+
+    <nav class="bg-gray-900 text-white p-4">
+        <a href="dashboard.html" class="text-white">← Admin Dashboard</a>
+        <span class="ml-4 font-bold">Announcements</span>
+    </nav>
+
+    <div class="max-w-3xl mx-auto p-6">
+        <div class="bg-white rounded-xl shadow p-5 mb-6">
+            <h2 class="text-xl font-bold text-gray-700 mb-3">📢 New announcement</h2>
+            <input id="title" maxlength="100" placeholder="Title" class="w-full border rounded px-3 py-2 mb-2">
+            <textarea id="body" maxlength="500" rows="3" placeholder="Message" class="w-full border rounded px-3 py-2 mb-2"></textarea>
+            <div class="flex gap-3 items-center">
+                <select id="audience" class="border rounded px-3 py-2">
+                    <option value="ALL">Everyone</option>
+                    <option value="CUSTOMER">Customers only</option>
+                    <option value="WORKER">Workers only</option>
+                </select>
+                <button id="sendBtn" onclick="send()" class="bg-blue-700 text-white px-5 py-2 rounded font-semibold hover:bg-blue-800 disabled:opacity-50">Send announcement</button>
+            </div>
+            <p id="msg" class="hidden mt-2 text-sm"></p>
+        </div>
+
+        <h3 class="text-lg font-semibold text-gray-700 mb-3">Sent so far</h3>
+        <div id="list" class="space-y-3"><p class="text-gray-400">Loading...</p></div>
+    </div>
+
+    <script>
+        const WHO = { ALL: "Everyone", CUSTOMER: "Customers", WORKER: "Workers" };
+
+        function esc(s) {
+            return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        }
+        function post(body) {
+            return fetch("../AnnouncementServlet", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body
+            }).then(r => r.json());
+        }
+
+        async function load() {
+            const list = document.getElementById("list");
+            try {
+                const d = await (await fetch("../AnnouncementServlet?action=list")).json();
+                if (!d.success) { list.innerHTML = "<p class='text-red-500'>" + esc(d.message) + "</p>"; return; }
+                if (d.announcements.length === 0) { list.innerHTML = "<p class='text-gray-400'>No announcements yet.</p>"; return; }
+                list.innerHTML = d.announcements.map(a => `
+                    <div class="bg-white p-4 rounded-lg shadow flex justify-between gap-4">
+                        <div>
+                            <p class="font-semibold">${esc(a.title)}</p>
+                            <p class="text-sm text-gray-600">${esc(a.body)}</p>
+                            <p class="text-xs text-gray-400 mt-1">${esc(WHO[a.audience] || a.audience)} · ${esc(a.createdAt)}</p>
+                        </div>
+                        <button onclick="remove(${a.id})" class="text-xs text-red-500 underline self-start">Delete</button>
+                    </div>`).join("");
+            } catch (e) {
+                list.innerHTML = "<p class='text-red-500'>Could not load announcements.</p>";
+            }
+        }
+
+        async function send() {
+            const btn = document.getElementById("sendBtn");
+            const msg = document.getElementById("msg");
+            const title = document.getElementById("title").value;
+            const body = document.getElementById("body").value;
+            const audience = document.getElementById("audience").value;
+
+            btn.disabled = true;
+            try {
+                const d = await post("action=create&title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body) + "&audience=" + audience);
+                msg.className = "mt-2 text-sm " + (d.success ? "text-green-700" : "text-red-600");
+                msg.textContent = d.message;
+                if (d.success) {
+                    document.getElementById("title").value = "";
+                    document.getElementById("body").value = "";
+                    load();
+                }
+            } catch (e) {
+                msg.className = "mt-2 text-sm text-red-600";
+                msg.textContent = "Network error. Please try again.";
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function remove(id) {
+            if (!confirm("Delete this announcement? Users who already got it keep their notification.")) return;
+            await post("action=delete&id=" + id);
+            load();
+        }
+
+        load();
+    </script>
+</body>
+</html>
