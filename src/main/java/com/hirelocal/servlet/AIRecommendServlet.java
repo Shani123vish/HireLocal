@@ -30,7 +30,7 @@ public class AIRecommendServlet extends HttpServlet {
                        + "       ON fs.worker_id = u.id "
                        + "WHERE wp.skill_category_id = ? AND u.city_id = ? "
                        + "AND wp.is_verified = 1 AND wp.is_available = 1 "
-                       + "ORDER BY isFeatured DESC, wp.rating DESC, wp.total_jobs DESC LIMIT 3";
+                       + "ORDER BY isFeatured DESC, wp.rating DESC, wp.total_jobs DESC LIMIT 10";
 
             PreparedStatement ps = con.prepareStatement(sql);
             ps.setInt(1, me);
