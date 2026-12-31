@@ -1,44 +1,63 @@
 package com.hirelocal.util;
 
-import java.util.Properties;
-import javax.mail.Authenticator;
-import javax.mail.Message;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import javax.mail.MessagingException;
-import javax.mail.PasswordAuthentication;
-import javax.mail.Session;
-import javax.mail.Transport;
-import javax.mail.internet.InternetAddress;
-import javax.mail.internet.MimeMessage;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 
 public class EmailUtil {
 
     private static final String FROM_EMAIL = "smart123shani@gmail.com";
-    private static final String APP_PASSWORD = System.getenv("MAIL_APP_PASSWORD");
+    private static final String API_KEY = System.getenv("BREVO_API_KEY");
 
     public static void sendOtp(String toEmail, String otp) throws MessagingException {
-        Properties props = new Properties();
-        props.put("mail.smtp.auth", "true");
-        props.put("mail.smtp.starttls.enable", "true");
-        props.put("mail.smtp.starttls.required", "true");
-        props.put("mail.smtp.host", "smtp.gmail.com");
-        props.put("mail.smtp.port", "587");
-        props.put("mail.smtp.ssl.trust", "smtp.gmail.com");
-        props.put("mail.smtp.ssl.protocols", "TLSv1.2");
+        if (API_KEY == null || API_KEY.isEmpty()) {
+            throw new MessagingException("Email service is not configured");
+        }
 
-        Session session = Session.getInstance(props, new Authenticator() {
-            protected PasswordAuthentication getPasswordAuthentication() {
-                return new PasswordAuthentication(FROM_EMAIL, APP_PASSWORD);
+        JsonObject sender = new JsonObject();
+        sender.addProperty("name", "HireLocal");
+        sender.addProperty("email", FROM_EMAIL);
+
+        JsonObject to = new JsonObject();
+        to.addProperty("email", toEmail);
+        JsonArray toList = new JsonArray();
+        toList.add(to);
+
+        JsonObject body = new JsonObject();
+        body.add("sender", sender);
+        body.add("to", toList);
+        body.addProperty("subject", "HireLocal - Password Reset OTP");
+        body.addProperty("textContent", "Your OTP for password reset is: " + otp
+                + "\n\nThis OTP is valid for 5 minutes.\n\nTeam HireLocal");
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("https://api.brevo.com/v3/smtp/email"))
+                .timeout(Duration.ofSeconds(15))
+                .header("api-key", API_KEY.trim())
+                .header("content-type", "application/json")
+                .header("accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(new Gson().toJson(body)))
+                .build();
+
+        try {
+            HttpResponse<String> response = HttpClient.newHttpClient()
+                    .send(request, HttpResponse.BodyHandlers.ofString());
+
+            if (response.statusCode() >= 300) {
+                System.out.println("Brevo error " + response.statusCode() + ": " + response.body());
+                throw new MessagingException("Could not send OTP email");
             }
-        });
-
-        session.setDebug(false);
-
-        Message message = new MimeMessage(session);
-        message.setFrom(new InternetAddress(FROM_EMAIL));
-        message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(toEmail));
-        message.setSubject("HireLocal - Password Reset OTP");
-        message.setText("Your OTP for password reset is: " + otp + "\n\nThis OTP is valid for 5 minutes.\n\nTeam HireLocal");
-
-        Transport.send(message);
+        } catch (MessagingException e) {
+            throw e;
+        } catch (Exception e) {
+            e.printStackTrace();
+            throw new MessagingException("Could not send OTP email");
+        }
     }
 }
