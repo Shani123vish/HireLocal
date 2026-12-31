@@ -51,13 +51,13 @@ public class EmailUtil {
 
             if (response.statusCode() >= 300) {
                 System.out.println("Brevo error " + response.statusCode() + ": " + response.body());
-                throw new MessagingException("Brevo " + response.statusCode() + ": " + response.body());
+                throw new MessagingException("Could not send OTP email");
             }
         } catch (MessagingException e) {
             throw e;
         } catch (Exception e) {
             e.printStackTrace();
-            throw new MessagingException("Error: " + e);
+            throw new MessagingException("Could not send OTP email");
         }
     }
 }
