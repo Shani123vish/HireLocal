@@ -3,139 +3,156 @@ package com.hirelocal.servlet;
 import com.google.gson.Gson;
 import com.hirelocal.dao.NotificationDAO;
 import com.hirelocal.db.GigNestDB;
+import com.hirelocal.util.Auth;
 import com.hirelocal.util.CommissionCalc;
 import com.hirelocal.websocket.NotificationSocket;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.sql.*;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 @WebServlet("/PaymentServlet")
 public class PaymentServlet extends HttpServlet {
 
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
         response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
         String action = request.getParameter("action");
+
+        if (Auth.userId(request) == null) {
+            fail(response, "Please login again");
+            return;
+        }
 
         try {
             if ("pay".equals(action)) {
                 customerPay(request, response);
             } else if ("payCommission".equals(action)) {
-                payCommission(request, response);
+                fail(response, "Commission is already deducted from each payment");
             } else if ("getWorkerBalance".equals(action)) {
                 getWorkerBalance(request, response);
             }
         } catch (Exception e) {
             e.printStackTrace();
-            response.getWriter().write("{\"success\": false, \"message\": \"" + e.getMessage() + "\"}");
+            fail(response, "Payment failed. Please try again");
         }
     }
 
     private void customerPay(HttpServletRequest request, HttpServletResponse response) throws Exception {
+        if (!"CUSTOMER".equals(Auth.role(request))) {
+            fail(response, "Only a customer can pay");
+            return;
+        }
+        int customerId = Auth.userId(request);
         int jobId = Integer.parseInt(request.getParameter("jobId"));
-        int workerId = Integer.parseInt(request.getParameter("workerId"));
         double amount = Double.parseDouble(request.getParameter("amount"));
-        double commission = CommissionCalc.calculate(amount);
-        double workerEarning = amount - commission;
+        if (!Double.isFinite(amount) || amount <= 0 || amount > 100000) {
+            fail(response, "Please enter a valid amount");
+            return;
+        }
+        amount = Math.round(amount * 100) / 100.0;
+
+        int workerId;
+        double commission;
+        double workerEarning;
 
         try (Connection con = GigNestDB.getConnection()) {
-            String checkSql = "SELECT id FROM escrow WHERE job_id = ?";
-            PreparedStatement checkPs = con.prepareStatement(checkSql);
-            checkPs.setInt(1, jobId);
-            if (checkPs.executeQuery().next()) {
-                response.getWriter().write("{\"success\": false, \"message\": \"Payment already done\"}");
-                return;
+            con.setAutoCommit(false);
+            try {
+                // the job must belong to this customer (row is locked against double clicks)
+                try (PreparedStatement ps = con.prepareStatement(
+                        "SELECT id FROM jobs WHERE id = ? AND customer_id = ? AND status = 'COMPLETED' FOR UPDATE")) {
+                    ps.setInt(1, jobId);
+                    ps.setInt(2, customerId);
+                    if (!ps.executeQuery().next()) {
+                        con.rollback();
+                        fail(response, "This job is not completed or is not yours");
+                        return;
+                    }
+                }
+
+                try (PreparedStatement ps = con.prepareStatement("SELECT id FROM escrow WHERE job_id = ?")) {
+                    ps.setInt(1, jobId);
+                    if (ps.executeQuery().next()) {
+                        con.rollback();
+                        fail(response, "Payment already done");
+                        return;
+                    }
+                }
+
+                // worker and base price come from the database, not from the browser
+                double basePrice;
+                try (PreparedStatement ps = con.prepareStatement(
+                        "SELECT ja.worker_id, wp.base_price FROM job_assignments ja "
+                      + "JOIN worker_profiles wp ON wp.user_id = ja.worker_id "
+                      + "WHERE ja.job_id = ? AND ja.status = 'COMPLETED' LIMIT 1")) {
+                    ps.setInt(1, jobId);
+                    ResultSet rs = ps.executeQuery();
+                    if (!rs.next()) {
+                        con.rollback();
+                        fail(response, "No worker has completed this job");
+                        return;
+                    }
+                    workerId = rs.getInt("worker_id");
+                    basePrice = rs.getDouble("base_price");
+                }
+
+                if (amount < basePrice) {
+                    con.rollback();
+                    fail(response, "Minimum amount for this worker is Rs. " + basePrice);
+                    return;
+                }
+
+                commission = Math.round(CommissionCalc.calculate(amount) * 100) / 100.0;
+                workerEarning = Math.round((amount - commission) * 100) / 100.0;
+
+                update(con, "INSERT INTO escrow (job_id, customer_id, worker_id, amount, commission, status) "
+                          + "VALUES (?, ?, ?, ?, ?, 'RELEASED')",
+                        jobId, customerId, workerId, amount, commission);
+
+                if (update(con, "UPDATE wallets SET balance = balance + ? WHERE user_id = ?",
+                        workerEarning, workerId) != 1) {
+                    throw new SQLException("Worker wallet not found");
+                }
+
+                update(con, "UPDATE worker_profiles SET total_earned = total_earned + ? WHERE user_id = ?",
+                        workerEarning, workerId);
+
+                update(con, "INSERT INTO transactions (user_id, job_id, type, amount, description) "
+                          + "VALUES (?, ?, 'CREDIT', ?, 'Payment received for job')",
+                        workerId, jobId, workerEarning);
+
+                con.commit();
+            } catch (Exception e) {
+                con.rollback();
+                throw e;
             }
-
-            HttpSession session = request.getSession(false);
-            int customerId = (int) session.getAttribute("userId");
-
-            String escrowSql = "INSERT INTO escrow (job_id, customer_id, worker_id, amount, commission, status) VALUES (?, ?, ?, ?, ?, 'RELEASED')";
-            PreparedStatement escrowPs = con.prepareStatement(escrowSql);
-            escrowPs.setInt(1, jobId);
-            escrowPs.setInt(2, customerId);
-            escrowPs.setInt(3, workerId);
-            escrowPs.setDouble(4, amount);
-            escrowPs.setDouble(5, commission);
-            escrowPs.executeUpdate();
-
-            String workerWalletSql = "UPDATE wallets SET balance = balance + ? WHERE user_id = ?";
-            PreparedStatement workerPs = con.prepareStatement(workerWalletSql);
-            workerPs.setDouble(1, workerEarning);
-            workerPs.setInt(2, workerId);
-            workerPs.executeUpdate();
-
-            String updateProfileSql = "UPDATE worker_profiles SET total_earned = total_earned + ?, commission_due = commission_due + ? WHERE user_id = ?";
-            PreparedStatement profilePs = con.prepareStatement(updateProfileSql);
-            profilePs.setDouble(1, workerEarning);
-            profilePs.setDouble(2, commission);
-            profilePs.setInt(3, workerId);
-            profilePs.executeUpdate();
-
-            String txnSql = "INSERT INTO transactions (user_id, job_id, type, amount, description) VALUES (?, ?, 'CREDIT', ?, 'Payment received for job')";
-            PreparedStatement txnPs = con.prepareStatement(txnSql);
-            txnPs.setInt(1, workerId);
-            txnPs.setInt(2, jobId);
-            txnPs.setDouble(3, workerEarning);
-            txnPs.executeUpdate();
-
-            String notifMsg = "Payment received! ₹" + workerEarning + " credited to your wallet for Job ID: " + jobId;
-            NotificationDAO notificationDAO = new NotificationDAO();
-            notificationDAO.sendNotification(workerId, notifMsg);
-            NotificationSocket.sendNotification(workerId, "{\"type\":\"PAYMENT_RECEIVED\",\"message\":\"" + notifMsg + "\"}");
-
-            Map<String, Object> result = new HashMap<>();
-            result.put("success", true);
-            result.put("workerEarning", workerEarning);
-            result.put("commission", commission);
-            response.getWriter().write(new Gson().toJson(result));
         }
-    }
 
-    private void payCommission(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        HttpSession session = request.getSession(false);
-        int workerId = (int) session.getAttribute("userId");
-
-        try (Connection con = GigNestDB.getConnection()) {
-            String checkSql = "SELECT commission_due FROM worker_profiles WHERE user_id = ?";
-            PreparedStatement checkPs = con.prepareStatement(checkSql);
-            checkPs.setInt(1, workerId);
-            ResultSet rs = checkPs.executeQuery();
-            rs.next();
-            double commissionDue = rs.getDouble("commission_due");
-
-            if (commissionDue <= 0) {
-                response.getWriter().write("{\"success\": false, \"message\": \"No commission due\"}");
-                return;
-            }
-
-            String deductSql = "UPDATE wallets SET balance = balance - ? WHERE user_id = ?";
-            PreparedStatement deductPs = con.prepareStatement(deductSql);
-            deductPs.setDouble(1, commissionDue);
-            deductPs.setInt(2, workerId);
-            deductPs.executeUpdate();
-
-            String clearSql = "UPDATE worker_profiles SET commission_due = 0 WHERE user_id = ?";
-            PreparedStatement clearPs = con.prepareStatement(clearSql);
-            clearPs.setInt(1, workerId);
-            clearPs.executeUpdate();
-
-            response.getWriter().write("{\"success\": true, \"message\": \"Commission paid successfully\"}");
+        try {
+            String msg = "Payment received! Rs. " + workerEarning + " credited to your wallet for Job ID: " + jobId;
+            new NotificationDAO().sendNotification(workerId, msg);
+            NotificationSocket.sendNotification(workerId,
+                    "{\"type\":\"PAYMENT_RECEIVED\",\"message\":\"" + msg + "\"}");
+        } catch (Exception e) {
+            e.printStackTrace(); // payment is already saved
         }
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", true);
+        result.put("workerEarning", workerEarning);
+        result.put("commission", commission);
+        response.getWriter().write(new Gson().toJson(result));
     }
 
     private void getWorkerBalance(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        HttpSession session = request.getSession(false);
-        int workerId = (int) session.getAttribute("userId");
-
-        try (Connection con = GigNestDB.getConnection()) {
-            String sql = "SELECT w.balance, wp.total_earned, wp.commission_due FROM wallets w JOIN worker_profiles wp ON w.user_id = wp.user_id WHERE w.user_id = ?";
-            PreparedStatement ps = con.prepareStatement(sql);
-            ps.setInt(1, workerId);
+        try (Connection con = GigNestDB.getConnection();
+             PreparedStatement ps = con.prepareStatement(
+                     "SELECT w.balance, wp.total_earned, wp.commission_due FROM wallets w "
+                   + "JOIN worker_profiles wp ON w.user_id = wp.user_id WHERE w.user_id = ?")) {
+            ps.setInt(1, Auth.userId(request));
             ResultSet rs = ps.executeQuery();
-
             if (rs.next()) {
                 Map<String, Object> result = new HashMap<>();
                 result.put("success", true);
@@ -143,7 +160,23 @@ public class PaymentServlet extends HttpServlet {
                 result.put("totalEarned", rs.getDouble("total_earned"));
                 result.put("commissionDue", rs.getDouble("commission_due"));
                 response.getWriter().write(new Gson().toJson(result));
+            } else {
+                fail(response, "Worker not found");
             }
         }
+    }
+
+    private int update(Connection con, String sql, Object... values) throws SQLException {
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) ps.setObject(i + 1, values[i]);
+            return ps.executeUpdate();
+        }
+    }
+
+    private void fail(HttpServletResponse response, String message) throws IOException {
+        Map<String, Object> result = new HashMap<>();
+        result.put("success", false);
+        result.put("message", message);
+        response.getWriter().write(new Gson().toJson(result));
     }
 }
