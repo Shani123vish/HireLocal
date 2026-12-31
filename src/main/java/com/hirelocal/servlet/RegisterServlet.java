@@ -21,7 +21,7 @@ public class RegisterServlet extends HttpServlet {
 		response.setContentType("application/json");
 
 		try {
-			
+
 			String name = request.getParameter("name");
 			String email = request.getParameter("email");
 			String phone = request.getParameter("phone");
@@ -29,7 +29,6 @@ public class RegisterServlet extends HttpServlet {
 			String role = request.getParameter("role");
 			String cityIdParam = request.getParameter("cityId");
 
-			
 			if (name == null || name.trim().isEmpty() || email == null || email.trim().isEmpty() || phone == null
 					|| phone.trim().isEmpty() || password == null || password.trim().isEmpty() || role == null
 					|| role.trim().isEmpty() || cityIdParam == null || cityIdParam.trim().isEmpty()) {
@@ -38,18 +37,22 @@ public class RegisterServlet extends HttpServlet {
 				return;
 			}
 
+			// only Customer and Worker can register from this page
+			if (!"CUSTOMER".equals(role) && !"WORKER".equals(role)) {
+				response.getWriter().write("{\"success\": false, \"message\": \"Invalid role\"}");
+				return;
+			}
+
 			int cityId = Integer.parseInt(cityIdParam);
 
 			UserDAO userDAO = new UserDAO();
 			WalletDAO walletDAO = new WalletDAO();
 
-			
 			if (userDAO.emailOrPhoneExists(email, phone)) {
 				response.getWriter().write("{\"success\": false, \"message\": \"Email or phone already registered\"}");
 				return;
 			}
 
-			
 			User user = new User();
 			user.setName(name);
 			user.setEmail(email);
@@ -60,10 +63,8 @@ public class RegisterServlet extends HttpServlet {
 
 			int newUserId = userDAO.saveUser(user);
 
-			
 			walletDAO.createWallet(newUserId);
 
-			
 			if ("WORKER".equals(role)) {
 
 				String skillCategoryIdParam = request.getParameter("skillCategoryId");
@@ -71,7 +72,6 @@ public class RegisterServlet extends HttpServlet {
 				String serviceArea = request.getParameter("serviceArea");
 				String experienceYearsParam = request.getParameter("experienceYears");
 
-				
 				if (skillCategoryIdParam == null || skillCategoryIdParam.trim().isEmpty() || basePriceParam == null
 						|| basePriceParam.trim().isEmpty() || serviceArea == null || serviceArea.trim().isEmpty()
 						|| experienceYearsParam == null || experienceYearsParam.trim().isEmpty()) {
@@ -84,7 +84,6 @@ public class RegisterServlet extends HttpServlet {
 				double basePrice = Double.parseDouble(basePriceParam);
 				int experienceYears = Integer.parseInt(experienceYearsParam);
 
-				
 				String sql = "INSERT INTO worker_profiles (user_id, skill_category_id, base_price, service_area, experience_years) "
 						+ "VALUES (?, ?, ?, ?, ?)";
 
