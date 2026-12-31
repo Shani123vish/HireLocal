@@ -223,7 +223,7 @@
 
             const jobData = await res1.json();
             if (!jobData || !jobData.success) {
-                alert("Job posting failed");
+            	 alert((jobData && jobData.message) || "Job posting failed");
                 isBooking = false;
                 document.getElementById("confirmBtn").disabled = false;
                 document.getElementById("confirmBtn").textContent = "Confirm Booking";

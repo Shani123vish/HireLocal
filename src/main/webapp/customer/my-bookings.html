@@ -355,9 +355,13 @@
             });
             const data = await res.json();
             if (data.success) {
-                alert(data.penalty > 0 ? "Cancelled. Penalty: ₹" + data.penalty : "Booking cancelled.");
-                loadBookings();
+                let msg = data.penalty > 0 ? "Cancelled. Penalty: ₹" + data.penalty : "Booking cancelled.";
+                if (data.blocked) msg += "\nYou cannot book again for 1 hour.";
+                alert(msg);
+            } else {
+                alert(data.message);
             }
+            loadBookings();
         }
 
         function openRating(jobId) {
